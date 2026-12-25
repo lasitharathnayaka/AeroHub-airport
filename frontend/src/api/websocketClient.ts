@@ -1,7 +1,8 @@
 import { Client, type IMessage, type StompSubscription } from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
 
-const WS_BASE_URL = import.meta.env.VITE_WS_URL || '/ws';
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const WS_BASE_URL = import.meta.env.VITE_WS_URL || (API_BASE ? `${API_BASE}/ws` : '/ws');
 
 type TopicHandler = (payload: unknown) => void;
 

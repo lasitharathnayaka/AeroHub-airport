@@ -7,13 +7,13 @@ export interface ApiEnvelope<T> {
   timestamp: string;
 }
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 export const AUTH_TOKEN_STORAGE_KEY = 'aerohub_jwt_token';
 export const AUTH_USER_STORAGE_KEY = 'aerohub_auth_user';
 
 const axiosClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 10000,
+  timeout: 45000,
   headers: {
     'Content-Type': 'application/json',
   },
