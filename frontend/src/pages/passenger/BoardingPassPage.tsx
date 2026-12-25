@@ -1,10 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Bell, BellRing, FileDown, Plane, Wallet, Check } from 'lucide-react';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import StatusBadge from '@/components/ui/StatusBadge';
+import { boardingPassApi } from '@/api/boardingPassApi';
+import { useAuth } from '@/store/AuthContext';
+import type { BoardingPassRecord } from '@/types/booking';
 
 /** Simple deterministic hash so the QR pattern is stable per pass payload. */
 function hashString(input: string): number {
@@ -87,19 +90,40 @@ function getZone(seat: string): string {
 
 export default function BoardingPassPage() {
   const [searchParams] = useSearchParams();
-  const seat = (searchParams.get('seat') ?? '14A').toUpperCase();
-  const pnr = (searchParams.get('pnr') ?? '8X9K2P').toUpperCase();
+  const { user } = useAuth();
+  const seatParam = (searchParams.get('seat') ?? '14A').toUpperCase();
+  const pnrParam = (searchParams.get('pnr') ?? 'AX78R3').toUpperCase();
 
+  const [pass, setPass] = useState<BoardingPassRecord | null>(null);
   const [walletAdded, setWalletAdded] = useState<boolean>(false);
   const [alertsOn, setAlertsOn] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    boardingPassApi
+      .getByPnr(pnrParam)
+      .then((data) => setPass(data))
+      .catch(() => {});
+  }, [pnrParam]);
+
+  const seat = pass?.seatNumber || seatParam;
+  const pnr = pass?.pnr || pnrParam;
+  const passengerName = (pass?.passengerName || user?.fullName || 'ELENA VANCE').toUpperCase();
+  const flightNumber = pass?.flightNumber || 'SQ 469';
+  const originCode = pass?.originCode || 'ZRH';
+  const destCode = pass?.destinationCode || 'SIN';
+  const gateCode = pass?.gateCode || 'B12';
+  const departureDate = (pass?.departureDate || '25 DEC 2026').toUpperCase();
+  const boardingTime = pass?.boardingTime || pass?.departureTime || '14:20';
+  const cabinLabel = (pass?.cabinClass || getCabinLabel(seat)).toUpperCase();
+  const zoneLabel = pass?.boardingZone ? `${pass.boardingZone.toUpperCase()} · PRIORITY` : getZone(seat);
 
   const showToast = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(null), 2400);
   };
 
-  const qrPayload = `M1VANCE/ELENA ${pnr} CMBSINSQ 0469 ${seat} SEQ048`;
+  const qrPayload = pass?.qrPayload || `AEROHUB-BCBP|PNR:${pnr}|PAX:${passengerName}|FLT:${flightNumber}|SEAT:${seat}|GATE:${gateCode}`;
 
   return (
     <div className="min-h-screen bg-[#080B11] text-slate-100 flex flex-col">
@@ -126,12 +150,12 @@ export default function BoardingPassPage() {
           <div className="px-5 pt-5 flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="w-9 h-9 rounded-lg bg-[#102336] border border-sky-500/30 flex items-center justify-center font-mono text-xs font-bold text-[#38BDF8]">
-                SQ
+                {flightNumber.slice(0, 2)}
               </span>
               <div>
-                <p className="font-display font-semibold text-sm text-white">Singapore Airlines</p>
+                <p className="font-display font-semibold text-sm text-white">AeroHub International</p>
                 <p className="font-mono text-[10px] tracking-wider text-slate-400 uppercase mt-0.5">
-                  {getCabinLabel(seat)} · PNR {pnr}
+                  {cabinLabel} · PNR {pnr}
                 </p>
               </div>
             </div>
@@ -141,8 +165,8 @@ export default function BoardingPassPage() {
           {/* Route */}
           <div className="px-5 pt-5 pb-4 flex items-center justify-between gap-3 border-b border-slate-800/80">
             <div>
-              <p className="font-display font-bold text-3xl sm:text-4xl text-white tracking-tight">CMB</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">Colombo</p>
+              <p className="font-display font-bold text-3xl sm:text-4xl text-white tracking-tight">{originCode}</p>
+              <p className="text-[11px] text-slate-400 mt-0.5">Origin</p>
             </div>
             <div className="flex-1 flex flex-col items-center px-2">
               <div className="relative w-full max-w-[110px] h-6">
@@ -160,27 +184,27 @@ export default function BoardingPassPage() {
                 </svg>
                 <Plane className="absolute left-1/2 -top-1 -translate-x-1/2 w-4 h-4 text-[#38BDF8] fill-[#38BDF8]" />
               </div>
-              <p className="font-mono text-[10px] text-[#38BDF8] mt-1.5">03H 55M</p>
+              <p className="font-mono text-[10px] text-[#38BDF8] mt-1.5">DIRECT</p>
             </div>
             <div className="text-right">
-              <p className="font-display font-bold text-3xl sm:text-4xl text-[#38BDF8] tracking-tight">SIN</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">Singapore</p>
+              <p className="font-display font-bold text-3xl sm:text-4xl text-[#38BDF8] tracking-tight">{destCode}</p>
+              <p className="text-[11px] text-slate-400 mt-0.5">Destination</p>
             </div>
           </div>
 
           {/* Details */}
           <div className="px-5 py-4">
             <p className="font-mono text-[10px] tracking-widest text-slate-400 uppercase">PASSENGER NAME</p>
-            <p className="font-mono text-base font-bold text-white mt-1 tracking-wide">ELENA VANCE</p>
+            <p className="font-mono text-base font-bold text-white mt-1 tracking-wide">{passengerName}</p>
 
             <dl className="grid grid-cols-2 gap-x-6 gap-y-4 mt-4">
               {[
-                { label: 'FLIGHT', value: 'SQ 469', tone: 'text-white text-sm' },
-                { label: 'DATE', value: '24 DEC 2026', tone: 'text-white text-sm' },
-                { label: 'GATE', value: 'E12', tone: 'text-[#38BDF8] text-lg' },
-                { label: 'BOARDING TIME', value: '14:20', tone: 'text-amber-400 text-lg' },
+                { label: 'FLIGHT', value: flightNumber, tone: 'text-white text-sm' },
+                { label: 'DATE', value: departureDate, tone: 'text-white text-sm' },
+                { label: 'GATE', value: gateCode, tone: 'text-[#38BDF8] text-lg' },
+                { label: 'BOARDING TIME', value: boardingTime, tone: 'text-amber-400 text-lg' },
                 { label: 'SEAT', value: seat, tone: 'text-[#38BDF8] text-lg' },
-                { label: 'ZONE / GROUP', value: getZone(seat), tone: 'text-white text-xs' },
+                { label: 'ZONE / GROUP', value: zoneLabel, tone: 'text-white text-xs' },
               ].map((item) => (
                 <div key={item.label}>
                   <dt className="font-mono text-[10px] tracking-widest text-slate-400 uppercase">

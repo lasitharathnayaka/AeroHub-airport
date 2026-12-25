@@ -1,11 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, CheckCircle2, ChevronRight, Luggage, Minus, Plus } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  DoorOpen,
+  Luggage,
+  Minus,
+  Plane,
+  Plus,
+  Search,
+} from 'lucide-react';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import StatusBadge from '@/components/ui/StatusBadge';
 import CountdownTimer from '@/components/ui/CountdownTimer';
+import { bookingApi } from '@/api/bookingApi';
+import { flightApi } from '@/api/flightApi';
+import { useAuth } from '@/store/AuthContext';
+import type { ApiFlightDto } from '@/types/flight';
 
 type ViewMode = 'iso' | 'top';
 type CabinClass = 'BUSINESS' | 'PREMIUM ECONOMY' | 'EXTRA LEGROOM' | 'ECONOMY';
@@ -92,19 +109,231 @@ function getSeatPosition(seatId: string): string {
   return 'Middle';
 }
 
-const STEPS = ['Verify Booking', 'Select Seat', 'Boarding Pass'];
+const STEPS = ['Select Flight', 'Select Seat', 'Boarding Pass'];
+
+const FALLBACK_DEPARTURES: ApiFlightDto[] = [
+  {
+    id: 1,
+    flightNumber: 'AH 514',
+    airline: 'AeroHub / British Airways',
+    origin: 'Zurich (ZRH)',
+    destination: 'Dubai (DXB)',
+    routeCode: 'ZRH → DXB',
+    direction: 'DEPARTURE',
+    stdTime: '14:30',
+    etdTime: '14:30',
+    terminal: 'T3',
+    gateCode: 'B18',
+    counterRange: 'Counter 24',
+    status: 'BOARDING',
+    aircraftModel: 'Boeing 787-9 Dreamliner',
+    turnaroundStage: 3,
+    loadPct: 97,
+    subscribedPassengers: 242,
+  },
+  {
+    id: 2,
+    flightNumber: 'LH 455',
+    airline: 'Lufthansa',
+    origin: 'Zurich (ZRH)',
+    destination: 'Frankfurt (FRA)',
+    routeCode: 'ZRH → FRA',
+    direction: 'DEPARTURE',
+    stdTime: '14:35',
+    etdTime: '15:05',
+    terminal: 'T2',
+    gateCode: 'B24',
+    counterRange: 'C14-18',
+    status: 'DELAYED',
+    aircraftModel: 'Boeing 787-9 Dreamliner',
+    turnaroundStage: 1,
+    loadPct: 86,
+    subscribedPassengers: 184,
+  },
+  {
+    id: 3,
+    flightNumber: 'LX 138',
+    airline: 'Swiss International',
+    origin: 'Zurich (ZRH)',
+    destination: 'Hong Kong (HKG)',
+    routeCode: 'ZRH → HKG',
+    direction: 'DEPARTURE',
+    stdTime: '14:45',
+    etdTime: '14:45',
+    terminal: 'T2',
+    gateCode: 'B19',
+    counterRange: 'C02-06',
+    status: 'BOARDING',
+    aircraftModel: 'Airbus A350-900 XWB',
+    turnaroundStage: 3,
+    loadPct: 91,
+    subscribedPassengers: 246,
+  },
+  {
+    id: 4,
+    flightNumber: 'SQ 469',
+    airline: 'Singapore Airlines',
+    origin: 'Zurich (ZRH)',
+    destination: 'Singapore (SIN)',
+    routeCode: 'ZRH → SIN',
+    direction: 'DEPARTURE',
+    stdTime: '15:10',
+    etdTime: '15:10',
+    terminal: 'T3',
+    gateCode: 'B28',
+    counterRange: 'C20-24',
+    status: 'ON TIME',
+    aircraftModel: 'Airbus A350-900',
+    turnaroundStage: 2,
+    loadPct: 94,
+    subscribedPassengers: 212,
+  },
+  {
+    id: 5,
+    flightNumber: 'AH 302',
+    airline: 'AeroHub Flagship',
+    origin: 'Zurich (ZRH)',
+    destination: 'New York (JFK)',
+    routeCode: 'ZRH → JFK',
+    direction: 'DEPARTURE',
+    stdTime: '21:45',
+    etdTime: '21:45',
+    terminal: 'T2',
+    gateCode: 'B12',
+    counterRange: 'C01-05',
+    status: 'ON TIME',
+    aircraftModel: 'Airbus A350-900',
+    turnaroundStage: 2,
+    loadPct: 95,
+    subscribedPassengers: 268,
+  },
+  {
+    id: 6,
+    flightNumber: 'EK 088',
+    airline: 'Emirates',
+    origin: 'Zurich (ZRH)',
+    destination: 'Dubai (DXB)',
+    routeCode: 'ZRH → DXB',
+    direction: 'DEPARTURE',
+    stdTime: '15:25',
+    etdTime: '15:25',
+    terminal: 'T3',
+    gateCode: 'A2',
+    counterRange: 'C30-36',
+    status: 'ON TIME',
+    aircraftModel: 'Airbus A380-800',
+    turnaroundStage: 2,
+    loadPct: 93,
+    subscribedPassengers: 410,
+  },
+];
 
 export default function CheckInSeatMapPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const pnr = (searchParams.get('pnr') ?? '8X9K2P').toUpperCase();
+  const { user } = useAuth();
+  const initialPnr = searchParams.get('pnr')?.toUpperCase() || '';
+  const initialFlightParam = searchParams.get('flight')?.replace('-', ' ') || '';
 
+  const [step, setStep] = useState<'select_flight' | 'select_seat'>(
+    initialPnr || initialFlightParam ? 'select_seat' : 'select_flight'
+  );
+  const [flightSearch, setFlightSearch] = useState<string>('');
+  const [pnr, setPnr] = useState<string>(initialPnr || 'NEW');
+  const [availableFlights, setAvailableFlights] = useState<ApiFlightDto[]>(FALLBACK_DEPARTURES);
   const [selectedSeat, setSelectedSeat] = useState<string>('14A');
+  const [occupiedSeats, setOccupiedSeats] = useState<Set<string>>(() => new Set(OCCUPIED));
+  const [passengerName, setPassengerName] = useState<string>(user?.fullName || 'Elena Vance');
+  const [flightNumber, setFlightNumber] = useState<string>(initialFlightParam || 'AH 302');
+  const [routeDisplay, setRouteDisplay] = useState<string>('ZRH → JFK');
+  const [selectedAircraft, setSelectedAircraft] = useState<string>('Airbus A350-900');
+  const [selectedGate, setSelectedGate] = useState<string>('B12');
   const [viewMode, setViewMode] = useState<ViewMode>('iso');
   const [zoom, setZoom] = useState<number>(1);
   const [confirmed, setConfirmed] = useState<boolean>(false);
+  const [seatError, setSeatError] = useState<string | null>(null);
 
-  const currentStep = confirmed ? 3 : 2;
+  useEffect(() => {
+    if (user?.fullName) {
+      setPassengerName(user.fullName);
+    }
+  }, [user?.fullName]);
+
+  // Load live flights from Neon so passenger can select any flight to book & check in
+  useEffect(() => {
+    flightApi
+      .list('DEPARTURE')
+      .then((rows) => {
+        if (rows.length > 0) {
+          setAvailableFlights(rows);
+          if (!initialPnr) {
+            const matched =
+              rows.find((f) => f.flightNumber.toLowerCase() === initialFlightParam.toLowerCase()) ||
+              rows[0];
+            setFlightNumber(matched.flightNumber);
+            setRouteDisplay(matched.routeCode);
+          }
+        }
+      })
+      .catch(() => {});
+  }, [initialPnr, initialFlightParam]);
+
+  // Load existing PNR booking if ?pnr= was passed
+  useEffect(() => {
+    if (!initialPnr) return;
+    bookingApi
+      .lookup(initialPnr)
+      .then((b) => {
+        setPnr(b.pnr);
+        setPassengerName(user?.fullName || b.passengerName);
+        setFlightNumber(b.flightNumber);
+        setRouteDisplay(`${b.originCode} → ${b.destinationCode}`);
+        if (b.seatNumber) setSelectedSeat(b.seatNumber.replace(/^0/, ''));
+      })
+      .catch(() => {});
+  }, [initialPnr, user?.fullName]);
+
+  // Refresh occupied seats whenever the selected flight changes
+  useEffect(() => {
+    bookingApi
+      .getOccupiedSeats(flightNumber)
+      .then((serverOccupied) => {
+        const merged = new Set(OCCUPIED);
+        serverOccupied.forEach((s) => merged.add(s.replace(/^0/, '')));
+        setOccupiedSeats(merged);
+      })
+      .catch(() => {
+        setOccupiedSeats(new Set(OCCUPIED));
+      });
+  }, [flightNumber]);
+
+  const handleSelectFlight = (nextFlightNum: string) => {
+    const found = availableFlights.find((f) => f.flightNumber === nextFlightNum);
+    setFlightNumber(nextFlightNum);
+    if (found) {
+      setRouteDisplay(found.routeCode);
+      setSelectedAircraft(found.aircraftModel);
+      setSelectedGate(found.gateCode);
+    }
+    setPnr('NEW');
+    setConfirmed(false);
+    setSeatError(null);
+    setStep('select_seat');
+  };
+
+  const filteredFlights = availableFlights.filter((f) => {
+    const q = flightSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      f.flightNumber.toLowerCase().includes(q) ||
+      f.destination.toLowerCase().includes(q) ||
+      f.airline.toLowerCase().includes(q) ||
+      f.routeCode.toLowerCase().includes(q) ||
+      f.gateCode.toLowerCase().includes(q)
+    );
+  });
+
+  const currentStep = confirmed ? 3 : step === 'select_flight' ? 1 : 2;
   const cabinClass = getCabinClass(selectedSeat);
   const baggage =
     cabinClass === 'BUSINESS'
@@ -115,12 +344,12 @@ export default function CheckInSeatMapPage() {
 
 
   const handleSeatClick = (seatId: string) => {
-    if (OCCUPIED.has(seatId) || confirmed) return;
+    if (occupiedSeats.has(seatId) || confirmed) return;
     setSelectedSeat(seatId);
   };
 
   const renderSeat = (seatId: string) => {
-    const occupied = OCCUPIED.has(seatId);
+    const occupied = occupiedSeats.has(seatId);
     const selected = seatId === selectedSeat;
     const isExit = parseInt(seatId, 10) === 10;
     const isPremium = getCabinClass(seatId) === 'PREMIUM ECONOMY';
@@ -182,12 +411,27 @@ export default function CheckInSeatMapPage() {
         {/* Header + Stepper */}
         <section className="rounded-2xl bg-[#0D131F] border border-slate-800/80 px-6 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div>
-            <h1 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
-              Online Check-In &amp; Seat Selection
-            </h1>
+            <div className="flex items-center gap-3 flex-wrap">
+              {step === 'select_seat' && !confirmed && (
+                <button
+                  type="button"
+                  onClick={() => setStep('select_flight')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#070A10] hover:bg-[#131C2E] border border-slate-700/80 text-xs font-semibold text-slate-200 transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  Change Flight
+                </button>
+              )}
+              <h1 className="font-display font-bold text-xl sm:text-2xl text-white tracking-tight">
+                {step === 'select_flight'
+                  ? 'Select Your Flight for Check-In'
+                  : 'Online Check-In & Seat Selection'}
+              </h1>
+            </div>
             <p className="text-xs text-slate-400 mt-1">
-              Select your preferred cabin position for SQ 469 before generating your digital
-              boarding pass.
+              {step === 'select_flight'
+                ? 'Choose your departing flight below to open the interactive cabin seat map and generate your digital boarding pass.'
+                : `Select your preferred cabin position for ${flightNumber} (${routeDisplay}) before generating your digital boarding pass.`}
             </p>
           </div>
 
@@ -225,6 +469,98 @@ export default function CheckInSeatMapPage() {
           </ol>
         </section>
 
+        {step === 'select_flight' ? (
+          <section className="space-y-5">
+            {/* Search Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={flightSearch}
+                  onChange={(e) => setFlightSearch(e.target.value)}
+                  placeholder="Search flight number, destination, or airline..."
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#0D131F] border border-slate-800 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500/60"
+                />
+              </div>
+              <span className="font-mono text-xs text-slate-400">
+                {filteredFlights.length} DEPARTURES OPEN FOR CHECK-IN
+              </span>
+            </div>
+
+            {/* Flight Selection Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {filteredFlights.map((flight) => {
+                const badgeStatus =
+                  flight.status === 'BOARDING'
+                    ? 'BOARDING'
+                    : flight.status === 'DELAYED'
+                    ? 'DELAYED'
+                    : flight.status === 'CANCELLED'
+                    ? 'CANCELLED'
+                    : 'ON_TIME';
+
+                return (
+                  <motion.div
+                    key={flight.id}
+                    whileHover={{ y: -3 }}
+                    transition={{ duration: 0.18 }}
+                    className="rounded-2xl bg-[#0D131F] hover:bg-[#101929] border border-slate-800/85 hover:border-sky-500/45 p-5 flex flex-col justify-between gap-4 transition-colors shadow-[0_12px_30px_rgba(0,0,0,0.3)]"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-[#0A1526] border border-sky-500/25 flex items-center justify-center shrink-0">
+                            <Plane className="w-4 h-4 text-[#38BDF8] -rotate-45" />
+                          </div>
+                          <div>
+                            <p className="font-mono text-base font-bold text-white leading-none">
+                              {flight.flightNumber}
+                            </p>
+                            <p className="text-xs text-slate-400 mt-1">{flight.airline}</p>
+                          </div>
+                        </div>
+                        <StatusBadge status={badgeStatus} />
+                      </div>
+
+                      <div className="mt-4 rounded-xl bg-[#070A10] border border-slate-800/80 p-3.5">
+                        <p className="font-mono text-lg font-bold text-[#38BDF8]">
+                          {flight.routeCode}
+                        </p>
+                        <p className="text-xs text-slate-300 mt-0.5">{flight.destination}</p>
+                        <div className="mt-3 pt-2.5 border-t border-slate-800/80 grid grid-cols-3 gap-2 font-mono text-[11px]">
+                          <div className="flex items-center gap-1.5 text-slate-300">
+                            <Clock className="w-3.5 h-3.5 text-[#38BDF8]" />
+                            {flight.etdTime}
+                          </div>
+                          <div className="flex items-center gap-1.5 text-slate-300">
+                            <DoorOpen className="w-3.5 h-3.5 text-emerald-400" />
+                            Gate {flight.gateCode}
+                          </div>
+                          <div className="text-right text-slate-400">{flight.terminal}</div>
+                        </div>
+                      </div>
+
+                      <p className="font-mono text-[10px] text-slate-500 uppercase tracking-wider mt-3">
+                        {flight.aircraftModel} · {flight.loadPct}% BOOKED
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={flight.status === 'CANCELLED'}
+                      onClick={() => handleSelectFlight(flight.flightNumber)}
+                      className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#38BDF8] hover:bg-[#0EA5E9] disabled:opacity-40 text-[#080B11] text-xs font-bold transition-all shadow-[0_0_16px_rgba(56,189,248,0.2)]"
+                    >
+                      Select Flight &amp; Choose Seat
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </section>
+        ) : (
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Seat Map Card */}
           <div className="lg:col-span-8 rounded-2xl bg-[#0D131F] border border-slate-800/80 p-5 sm:p-6">
@@ -232,7 +568,7 @@ export default function CheckInSeatMapPage() {
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
               <div>
                 <p className="font-mono text-[11px] font-semibold tracking-widest text-[#38BDF8] uppercase">
-                  AIRBUS A350-900 · CROSS-SECTION
+                  {selectedAircraft.toUpperCase()} · GATE {selectedGate} · CROSS-SECTION
                 </p>
                 <div className="flex flex-wrap items-center gap-4 mt-2 text-[11px] text-slate-400">
                   <span className="flex items-center gap-1.5">
@@ -388,7 +724,7 @@ export default function CheckInSeatMapPage() {
                 <p className="font-mono text-[10px] font-semibold tracking-widest text-[#38BDF8] uppercase">
                   BOOKING SUMMARY
                 </p>
-                <h2 className="font-display font-bold text-xl text-white mt-1">Elena Vance</h2>
+                <h2 className="font-display font-bold text-xl text-white mt-1">{passengerName}</h2>
                 <p className="font-mono text-[10px] tracking-wider text-slate-400 mt-1 uppercase">
                   PNR {pnr} · KRISFLYER GOLD
                 </p>
@@ -402,13 +738,13 @@ export default function CheckInSeatMapPage() {
                   <p className="font-mono text-[10px] tracking-widest text-slate-400 uppercase">
                     FLIGHT
                   </p>
-                  <p className="font-mono text-lg font-bold text-white mt-1">SQ 469</p>
+                  <p className="font-mono text-lg font-bold text-white mt-1">{flightNumber}</p>
                 </div>
                 <div>
                   <p className="font-mono text-[10px] tracking-widest text-slate-400 uppercase">
                     ROUTE
                   </p>
-                  <p className="font-mono text-lg font-bold text-[#38BDF8] mt-1">CMB → SIN</p>
+                  <p className="font-mono text-lg font-bold text-[#38BDF8] mt-1">{routeDisplay}</p>
                 </div>
               </div>
               <div className="mt-4 pt-3 border-t border-slate-800">
@@ -453,15 +789,52 @@ export default function CheckInSeatMapPage() {
               <span className="font-mono text-xs font-bold text-white">{baggage}</span>
             </div>
 
+            {seatError && (
+              <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">
+                {seatError}
+              </p>
+            )}
+
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
+                setSeatError(null);
                 setConfirmed(true);
-                window.setTimeout(() => {
-                  navigate(
-                    `/boarding-pass?seat=${encodeURIComponent(selectedSeat)}&pnr=${encodeURIComponent(pnr)}`
-                  );
-                }, 450);
+                const mappedCabin =
+                  cabinClass === 'BUSINESS'
+                    ? 'Business'
+                    : cabinClass === 'PREMIUM ECONOMY'
+                    ? 'Premium'
+                    : 'Economy';
+                try {
+                  let finalPnr = pnr;
+                  if (!initialPnr || pnr === 'NEW') {
+                    const created = await bookingApi.bookAndCheckIn({
+                      flightNumber,
+                      passengerName,
+                      userEmail: user?.email,
+                      seatNumber: selectedSeat,
+                      cabinClass: mappedCabin,
+                    });
+                    finalPnr = created.pnr;
+                    setPnr(created.pnr);
+                  } else {
+                    await bookingApi.checkIn(pnr, selectedSeat, mappedCabin);
+                  }
+                  window.setTimeout(() => {
+                    navigate(
+                      `/boarding-pass?seat=${encodeURIComponent(selectedSeat)}&pnr=${encodeURIComponent(finalPnr)}`
+                    );
+                  }, 350);
+                } catch (err: unknown) {
+                  setConfirmed(false);
+                  const msg =
+                    typeof err === 'object' &&
+                    err !== null &&
+                    'response' in err &&
+                    (err as { response?: { data?: { message?: string } } }).response?.data?.message;
+                  setSeatError(msg || 'Could not confirm seat. Please pick another available seat.');
+                }
               }}
               disabled={confirmed}
               className={`mt-2 w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold transition-all ${
@@ -475,6 +848,7 @@ export default function CheckInSeatMapPage() {
             </button>
           </aside>
         </section>
+        )}
       </main>
       <Footer />
     </div>

@@ -15,6 +15,8 @@ import StaffSidebar from '@/components/layout/StaffSidebar';
 import GlassCard from '@/components/ui/GlassCard';
 import StatusBadge from '@/components/ui/StatusBadge';
 import type { FlightStatus } from '@/types/flight';
+import { flightApi } from '@/api/flightApi';
+import { useNotifications } from '@/store/NotificationContext';
 
 interface DispatchFlight {
   id: string;
@@ -148,6 +150,7 @@ function getUtcTimeString(): string {
 }
 
 export default function StaffDashboardPage() {
+  const { pushCustomAlert } = useNotifications();
   const [flights, setFlights] = useState<DispatchFlight[]>(INITIAL_DISPATCH_FLIGHTS);
   const [selectedId, setSelectedId] = useState<string>(INITIAL_DISPATCH_FLIGHTS[0].id);
   const [terminalFilter, setTerminalFilter] = useState<'ALL' | 'Terminal A' | 'Terminal B'>('ALL');
@@ -185,6 +188,46 @@ export default function StaffDashboardPage() {
   useEffect(() => {
     const id = window.setInterval(() => setUtcTime(getUtcTimeString()), 1000);
     return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    flightApi
+      .list('DEPARTURE')
+      .then((rows) => {
+        if (rows.length > 0) {
+          setFlights(
+            rows.map((r) => {
+              const normStatus: FlightStatus =
+                r.status === 'ON TIME'
+                  ? 'ON_TIME'
+                  : (['BOARDING', 'DELAYED', 'CANCELLED', 'DEPARTED'].includes(r.status)
+                      ? (r.status as FlightStatus)
+                      : 'ON_TIME');
+              return {
+                id: String(r.id),
+                flightNumber: r.flightNumber,
+                aircraftShort: r.aircraftModel.split(' ').slice(-1)[0] || r.aircraftModel,
+                aircraftFull: r.aircraftModel,
+                destination: r.destination,
+                routeCode: r.routeCode,
+                std: r.stdTime,
+                etd: r.etdTime,
+                varianceLabel: normStatus === 'DELAYED' ? 'Delayed variance' : 'On schedule',
+                counters: r.counterRange,
+                gate: r.gateCode,
+                terminal: r.terminal === 'T1' ? 'Terminal A' : 'Terminal B',
+                status: normStatus,
+                subscribers: r.subscribedPassengers,
+                note: r.opsNote || 'Turnaround on schedule.',
+              };
+            })
+          );
+          setSelectedId(String(rows[0].id));
+        }
+      })
+      .catch(() => {
+        // Keep seeded defaults when backend is offline
+      });
   }, []);
 
   const visibleFlights = useMemo(() => {
@@ -238,6 +281,11 @@ export default function StaffDashboardPage() {
       )
     );
     const target = flights.find((f) => f.id === counterModalFlightId);
+    if (target) {
+      void flightApi
+        .updateCounterGate(target.flightNumber, { gateCode: cleanGate, counterRange: cleanCounters })
+        .catch(() => {});
+    }
     setCounterModalFlightId(null);
     showToast(
       `Updated ${target?.flightNumber ?? 'flight'} to Gate ${cleanGate} · Counters ${cleanCounters} (${modalTerminal})`
@@ -264,6 +312,20 @@ export default function StaffDashboardPage() {
             }
           : f
       )
+    );
+    void flightApi
+      .updateDispatch(selectedFlight.flightNumber, {
+        status: draftStatus === 'ON_TIME' ? 'ON TIME' : draftStatus,
+        etdTime: draftStatus === 'CANCELLED' ? '--:--' : draftEtd,
+        gateCode: draftStatus === 'CANCELLED' ? '--' : draftGate.trim().toUpperCase() || selectedFlight.gate,
+        counterRange: draftCounters.trim().toUpperCase() || selectedFlight.counters,
+        opsNote: draftNote,
+      })
+      .catch(() => {});
+    pushCustomAlert(
+      `${selectedFlight.flightNumber} · ${draftStatus.replace('_', ' ')}`,
+      draftNote || `Gate ${draftGate.toUpperCase()} · Counters ${draftCounters.toUpperCase()}`,
+      draftStatus === 'DELAYED' || draftStatus === 'CANCELLED' ? 'delay' : draftStatus === 'BOARDING' ? 'boarding' : 'gate'
     );
     showToast(
       `Broadcasted ${draftStatus.replace('_', ' ')} update (Gate ${draftGate.toUpperCase()} · ${draftCounters.toUpperCase()}) for ${selectedFlight.flightNumber}`

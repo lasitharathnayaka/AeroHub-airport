@@ -9,6 +9,9 @@ import {
 } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { BellRing, CheckCircle2, Clock, DoorOpen, Luggage, X } from 'lucide-react';
+import { alertApi, type BackendAlertDto } from '@/api/alertApi';
+import { websocketClient } from '@/api/websocketClient';
+import { useAuth } from '@/store/AuthContext';
 
 export type AlertChannelTab = 'ah302' | 'lx138';
 export type AlertCategory = 'gate' | 'delay' | 'boarding' | 'baggage';
@@ -97,6 +100,7 @@ const SIMULATED_STREAM: Omit<LiveAlertItem, 'id' | 'time' | 'unread'>[] = [
 ];
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
+  const { isAuthenticated } = useAuth();
   const [alerts, setAlerts] = useState<LiveAlertItem[]>(INITIAL_ALERTS);
   const [channelTab, setChannelTab] = useState<AlertChannelTab>('ah302');
   const [streamCursor, setStreamCursor] = useState<number>(0);
@@ -117,16 +121,54 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     },
   });
 
-  const pushAlert = useCallback((incoming: Omit<LiveAlertItem, 'id' | 'time' | 'unread'>) => {
+  const pushAlert = useCallback((incoming: Omit<LiveAlertItem, 'id' | 'time' | 'unread'> & { id?: string; time?: string }) => {
     const newAlert: LiveAlertItem = {
       ...incoming,
-      id: `live-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      time: getCetClock(),
+      id: incoming.id || `live-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      time: incoming.time || getCetClock(),
       unread: true,
     };
-    setAlerts((prev) => [newAlert, ...prev].slice(0, 20));
+    setAlerts((prev) => {
+      if (prev.some((a) => a.id === newAlert.id)) return prev;
+      return [newAlert, ...prev].slice(0, 30);
+    });
     setLiveToast(newAlert);
   }, []);
+
+  // Load persisted alerts from Spring Boot + subscribe to STOMP /topic/alerts
+  useEffect(() => {
+    alertApi
+      .list()
+      .then((rows) => {
+        if (rows.length > 0) {
+          setAlerts(
+            rows.map((r, idx) => ({
+              id: String(r.id),
+              title: r.title,
+              message: r.message,
+              time: r.time,
+              category: r.category || 'gate',
+              unread: idx < 2,
+            }))
+          );
+        }
+      })
+      .catch(() => {
+        // Fallback to local seed alerts when backend is offline
+      });
+
+    const unsub = websocketClient.subscribe<BackendAlertDto>('/topic/alerts', (dto) => {
+      pushAlert({
+        id: String(dto.id),
+        title: dto.title,
+        message: dto.message,
+        time: dto.time,
+        category: dto.category || 'gate',
+      });
+    });
+
+    return unsub;
+  }, [pushAlert]);
 
   // Auto-dismiss live incoming toast after 4.5s
   useEffect(() => {
@@ -135,8 +177,12 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     return () => window.clearTimeout(id);
   }, [liveToast]);
 
-  // Real-time simulated WebSocket alert stream every 28 seconds
+  // Real-time simulated WebSocket alert stream every 28 seconds (only when signed in)
   useEffect(() => {
+    if (!isAuthenticated) {
+      setLiveToast(null);
+      return;
+    }
     const id = window.setInterval(() => {
       setStreamCursor((cursor) => {
         const nextTemplate = SIMULATED_STREAM[cursor % SIMULATED_STREAM.length];
@@ -149,7 +195,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       });
     }, 28000);
     return () => window.clearInterval(id);
-  }, [prefs, pushAlert]);
+  }, [isAuthenticated, prefs, pushAlert]);
 
   const triggerSimulatedAlert = useCallback(() => {
     const template = SIMULATED_STREAM[streamCursor % SIMULATED_STREAM.length];
@@ -159,7 +205,20 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const pushCustomAlert = useCallback(
     (title: string, message: string, category: AlertCategory) => {
-      pushAlert({ title, message, category });
+      alertApi
+        .broadcast({ title, message, category })
+        .then((saved) => {
+          pushAlert({
+            id: String(saved.id),
+            title: saved.title,
+            message: saved.message,
+            time: saved.time,
+            category: saved.category || category,
+          });
+        })
+        .catch(() => {
+          pushAlert({ title, message, category });
+        });
     },
     [pushAlert]
   );
@@ -168,6 +227,19 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     (category: AlertCategory, label: string) => {
       setPrefs((prev) => {
         const nextVal = !prev[channelTab][category];
+        const updatedTab = {
+          ...prev[channelTab],
+          [category]: nextVal,
+        };
+        void alertApi
+          .savePreferences({
+            channelTab,
+            gate: updatedTab.gate,
+            delay: updatedTab.delay,
+            boarding: updatedTab.boarding,
+            baggage: updatedTab.baggage,
+          })
+          .catch(() => {});
         setLiveToast({
           id: `pref-${Date.now()}`,
           title: `${channelTab === 'ah302' ? 'AH-302' : 'LX 138'} · Preferences Saved`,
@@ -178,10 +250,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         });
         return {
           ...prev,
-          [channelTab]: {
-            ...prev[channelTab],
-            [category]: nextVal,
-          },
+          [channelTab]: updatedTab,
         };
       });
     },
@@ -198,11 +267,13 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const dismissAlert = useCallback((id: string) => {
     setAlerts((prev) => prev.filter((a) => a.id !== id));
+    void alertApi.dismiss(id).catch(() => {});
   }, []);
 
   const clearAll = useCallback(() => {
     setAlerts([]);
     setLiveToast(null);
+    void alertApi.clearAll().catch(() => {});
   }, []);
 
   const unreadCount = useMemo(

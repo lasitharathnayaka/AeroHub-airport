@@ -7,6 +7,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { adminApi } from '@/api/adminApi';
+import { websocketClient } from '@/api/websocketClient';
 
 export type AuditStatus = 'SUCCESS' | 'WARNING' | 'BLOCKED';
 
@@ -151,6 +153,45 @@ export function AuditLogProvider({ children }: { children: ReactNode }) {
   const [logs, setLogs] = useState<AuditEvent[]>(INITIAL_AUDIT_LOGS);
   const [streamingEnabled, setStreamingEnabled] = useState<boolean>(true);
 
+  useEffect(() => {
+    adminApi
+      .listAuditLogs()
+      .then((rows) => {
+        if (rows.length > 0) {
+          setLogs(
+            rows.map((r) => ({
+              ...r,
+              id: String(r.id),
+            }))
+          );
+        }
+      })
+      .catch(() => {
+        // Fallback to local seed logs when backend is offline
+      });
+
+    const unsub = websocketClient.subscribe<AuditEvent & { timeLabel?: string; ipAddress?: string }>(
+      '/topic/audit',
+      (incoming) => {
+        const normalized: AuditEvent = {
+          id: String(incoming.id),
+          time: incoming.time || incoming.timeLabel || getUtcClock(),
+          actor: incoming.actor,
+          action: incoming.action,
+          resource: incoming.resource,
+          ip: incoming.ip || incoming.ipAddress || '10.42.18.104',
+          status: (incoming.status as AuditStatus) || 'SUCCESS',
+        };
+        setLogs((prev) => {
+          if (prev.some((l) => String(l.id) === normalized.id)) return prev;
+          return [normalized, ...prev].slice(0, 100);
+        });
+      }
+    );
+
+    return unsub;
+  }, []);
+
   const logAuditEvent = useCallback(
     (
       action: string,
@@ -159,16 +200,30 @@ export function AuditLogProvider({ children }: { children: ReactNode }) {
       actor = 'Admin_SarahK',
       ip = '10.42.18.104'
     ) => {
-      const event: AuditEvent = {
-        id: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        time: getUtcClock(),
-        actor,
-        action,
-        resource,
-        ip,
-        status,
-      };
-      setLogs((prev) => [event, ...prev].slice(0, 100));
+      adminApi
+        .createAuditLog({ action, resource, status, actor, ip })
+        .then((saved) => {
+          const normalized: AuditEvent = {
+            ...saved,
+            id: String(saved.id),
+          };
+          setLogs((prev) => {
+            if (prev.some((l) => String(l.id) === normalized.id)) return prev;
+            return [normalized, ...prev].slice(0, 100);
+          });
+        })
+        .catch(() => {
+          const event: AuditEvent = {
+            id: `ev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            time: getUtcClock(),
+            actor,
+            action,
+            resource,
+            ip,
+            status,
+          };
+          setLogs((prev) => [event, ...prev].slice(0, 100));
+        });
     },
     []
   );

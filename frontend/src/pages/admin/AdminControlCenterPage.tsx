@@ -16,6 +16,8 @@ import {
 import AdminSidebar from '@/components/layout/AdminSidebar';
 import GlassCard from '@/components/ui/GlassCard';
 import { useAuditLog } from '@/store/AuditLogContext';
+import { gateApi } from '@/api/gateApi';
+import { websocketClient } from '@/api/websocketClient';
 
 type BlockTone = 'onTime' | 'delay' | 'scheduled';
 
@@ -162,6 +164,31 @@ export default function AdminControlCenterPage() {
     return () => window.clearInterval(id);
   }, []);
 
+  // Load persisted gate blocks from Spring Boot + subscribe to STOMP /topic/gates
+  useEffect(() => {
+    gateApi
+      .getTimeline()
+      .then((rows) => {
+        if (rows.length > 0) {
+          setBlocks(rows.map((r) => ({ ...r, id: String(r.id) })));
+        }
+      })
+      .catch(() => {
+        // Keep seeded defaults when backend is offline
+      });
+
+    const unsub = websocketClient.subscribe<Array<GateFlightBlock & { id: string | number }>>(
+      '/topic/gates',
+      (rows) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+          setBlocks(rows.map((r) => ({ ...r, id: String(r.id) })));
+        }
+      }
+    );
+
+    return unsub;
+  }, []);
+
   const showToast = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast(null), 2800);
@@ -251,7 +278,21 @@ export default function AdminControlCenterPage() {
     setBlocks((prev) =>
       prev.map((b) => (b.id === draggingId ? { ...b, gate: targetGate } : b))
     );
-    logAuditEvent(`Reassigned ${block.label} from Gate ${block.gate} to Gate ${targetGate}`, 'Gate Assignment');
+    if (/^\d+$/.test(block.id)) {
+      gateApi
+        .updateBlock(block.id, {
+          gate: targetGate,
+          label: block.label,
+          startHour: block.startHour,
+          endHour: block.endHour,
+          tone: block.tone,
+        })
+        .catch(() => {
+          logAuditEvent(`Reassigned ${block.label} from Gate ${block.gate} to Gate ${targetGate}`, 'Gate Assignment');
+        });
+    } else {
+      logAuditEvent(`Reassigned ${block.label} from Gate ${block.gate} to Gate ${targetGate}`, 'Gate Assignment');
+    }
     showToast(`Moved ${block.label} to Gate ${targetGate}`);
   };
 
@@ -326,20 +367,44 @@ export default function AdminControlCenterPage() {
             : b
         )
       );
+      if (/^\d+$/.test(editingId)) {
+        void gateApi
+          .updateBlock(editingId, {
+            gate: form.gate,
+            label: form.label.trim(),
+            startHour: start,
+            endHour: end,
+            tone: form.tone,
+          })
+          .catch(() => {});
+      }
       showToast(`Updated ${form.label.trim()} on Gate ${form.gate}`);
     } else {
-      setBlocks((prev) => [
-        ...prev,
-        {
-          id: `flt-${Date.now()}`,
-          label: form.label.trim().toUpperCase(),
+      gateApi
+        .createBlock({
           gate: form.gate,
+          label: form.label.trim().toUpperCase(),
           startHour: start,
           endHour: end,
           tone: form.tone,
-        },
-      ]);
-      logAuditEvent(`Assigned ${form.label.trim().toUpperCase()} to Gate ${form.gate}`, 'Gate Assignment');
+        })
+        .then((saved) => {
+          setBlocks((prev) => [...prev, { ...saved, id: String(saved.id) }]);
+        })
+        .catch(() => {
+          setBlocks((prev) => [
+            ...prev,
+            {
+              id: `flt-${Date.now()}`,
+              label: form.label.trim().toUpperCase(),
+              gate: form.gate,
+              startHour: start,
+              endHour: end,
+              tone: form.tone,
+            },
+          ]);
+          logAuditEvent(`Assigned ${form.label.trim().toUpperCase()} to Gate ${form.gate}`, 'Gate Assignment');
+        });
       showToast(`Assigned ${form.label.trim().toUpperCase()} to Gate ${form.gate}`);
     }
     setModalOpen(false);
@@ -349,6 +414,9 @@ export default function AdminControlCenterPage() {
     if (!editingId) return;
     const target = blocks.find((b) => b.id === editingId);
     setBlocks((prev) => prev.filter((b) => b.id !== editingId));
+    if (/^\d+$/.test(editingId)) {
+      void gateApi.deleteBlock(editingId).catch(() => {});
+    }
     setModalOpen(false);
     if (target) showToast(`Removed ${target.label} from Gate ${target.gate}`);
   };

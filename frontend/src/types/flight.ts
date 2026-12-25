@@ -1,28 +1,23 @@
-export type FlightStatus = 'BOARDING' | 'ON_TIME' | 'DELAYED' | 'CANCELLED' | 'DEPARTED';
-
+export type FlightStatus = 'ON_TIME' | 'BOARDING' | 'DELAYED' | 'CANCELLED' | 'DEPARTED';
 export type TerminalId = 'Terminal A' | 'Terminal B' | 'Terminal E';
 
-export interface AircraftSpecs {
+export interface AircraftHighlight {
+  title: string;
+  description: string;
+}
+
+export interface AircraftSpec {
   model: string;
   fullName: string;
   range: string;
   cruise: string;
   capacity: string;
   turnaround: string;
-  stageImage: string;
+  stageImage?: string;
   highlights: {
-    exterior: {
-      title: string;
-      description: string;
-    };
-    avionics: {
-      title: string;
-      description: string;
-    };
-    propulsion: {
-      title: string;
-      description: string;
-    };
+    exterior: AircraftHighlight;
+    avionics: AircraftHighlight;
+    propulsion: AircraftHighlight;
   };
 }
 
@@ -35,7 +30,7 @@ export interface FlightRecord {
   destinationCity: string;
   destinationCode: string;
   aircraftShort: string;
-  aircraft: AircraftSpecs;
+  aircraft: AircraftSpec;
   terminal: TerminalId;
   gate: string;
   stand: string;
@@ -49,4 +44,33 @@ export interface FlightRecord {
   loungeName: string;
   loungeCapacityPercent: number;
   loungeWalkMinutes: number;
+}
+
+export interface ApiFlightDto {
+  id: number;
+  flightNumber: string;
+  airline: string;
+  origin: string;
+  destination: string;
+  routeCode: string;
+  direction: 'DEPARTURE' | 'ARRIVAL' | string;
+  stdTime: string;
+  etdTime: string;
+  terminal: string;
+  gateCode: string;
+  counterRange: string;
+  status: string;
+  aircraftModel: string;
+  turnaroundStage: number;
+  loadPct: number;
+  subscribedPassengers: number;
+  opsNote?: string;
+}
+
+export interface UpdateFlightDispatchPayload {
+  status?: string;
+  etdTime?: string;
+  gateCode?: string;
+  counterRange?: string;
+  opsNote?: string;
 }

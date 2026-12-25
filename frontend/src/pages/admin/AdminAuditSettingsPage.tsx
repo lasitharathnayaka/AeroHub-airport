@@ -14,6 +14,7 @@ import {
 import AdminSidebar from '@/components/layout/AdminSidebar';
 import GlassCard from '@/components/ui/GlassCard';
 import { useAuditLog, type AuditStatus } from '@/store/AuditLogContext';
+import { adminApi } from '@/api/adminApi';
 
 const THROUGHPUT_TODAY = [36, 62, 68, 66, 78, 96, 86, 58, 32];
 const THROUGHPUT_7D = [42, 55, 64, 70, 74, 88, 82, 61, 40];
@@ -69,6 +70,23 @@ export default function AdminAuditSettingsPage() {
     return () => window.clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    adminApi
+      .getSettings()
+      .then((s) => {
+        setAlertActive(s.alertBannerActive);
+        setCapacities({ t1: s.t1Capacity, t2: s.t2Capacity, t3: s.t3Capacity });
+        setTokens([
+          { id: 'ba', label: 'BA · British Airways', mask: s.baTokenMask },
+          { id: 'lh', label: 'LH · Lufthansa Group', mask: s.lhTokenMask },
+        ]);
+        setCronLastRun({ aodb: s.aodbLastSync, baggage: s.baggageLastPoll });
+      })
+      .catch(() => {
+        // Keep defaults if backend is offline
+      });
+  }, []);
+
   const showToast = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast(null), 2600);
@@ -103,36 +121,53 @@ export default function AdminAuditSettingsPage() {
   const handleToggleAlert = () => {
     const next = !alertActive;
     setAlertActive(next);
-    pushAuditEvent(
-      next ? 'Activated Crosswind Advisory banner' : 'Set Crosswind Advisory standby',
-      'Alert Banner'
-    );
+    adminApi.toggleAlertBanner().catch(() => {
+      pushAuditEvent(
+        next ? 'Activated Crosswind Advisory banner' : 'Set Crosswind Advisory standby',
+        'Alert Banner'
+      );
+    });
     showToast(next ? 'Emergency Advisory Banner is now LIVE' : 'Emergency Advisory set to STANDBY');
   };
 
   const handleApplyLimits = () => {
-    pushAuditEvent(
-      `Updated capacities T1:${capacities.t1} T2:${capacities.t2} T3:${capacities.t3}`,
-      'System Config'
-    );
+    adminApi.updateCapacities(capacities).catch(() => {
+      pushAuditEvent(
+        `Updated capacities T1:${capacities.t1} T2:${capacities.t2} T3:${capacities.t3}`,
+        'System Config'
+      );
+    });
     showToast('Terminal hourly capacity limits saved');
   };
 
   const handleRotateToken = (id: string, label: string) => {
-    const suffix = Math.random().toString(16).slice(2, 6);
-    setTokens((prev) =>
-      prev.map((t) =>
-        t.id === id ? { ...t, mask: `sk_${id}_•••${suffix}` } : t
-      )
-    );
-    pushAuditEvent(`Rotated ${label.split(' · ')[0]} Partner API token`, 'API & Tokens');
+    adminApi
+      .rotatePartnerToken(id === 'ba' ? 'ba' : 'lh')
+      .then((s) => {
+        setTokens([
+          { id: 'ba', label: 'BA · British Airways', mask: s.baTokenMask },
+          { id: 'lh', label: 'LH · Lufthansa Group', mask: s.lhTokenMask },
+        ]);
+      })
+      .catch(() => {
+        const suffix = Math.random().toString(16).slice(2, 6);
+        setTokens((prev) =>
+          prev.map((t) => (t.id === id ? { ...t, mask: `sk_${id}_•••${suffix}` } : t))
+        );
+        pushAuditEvent(`Rotated ${label.split(' · ')[0]} Partner API token`, 'API & Tokens');
+      });
     showToast(`Rotated OAuth2 / mTLS token for ${label}`);
   };
 
   const handleRunCron = (key: 'aodb' | 'baggage', name: string) => {
     const now = `${getUtcClock()} UTC`;
     setCronLastRun((prev) => ({ ...prev, [key]: now }));
-    pushAuditEvent(`Manually triggered ${name}`, 'System Config');
+    adminApi
+      .triggerCron(key)
+      .then((s) => setCronLastRun({ aodb: s.aodbLastSync, baggage: s.baggageLastPoll }))
+      .catch(() => {
+        pushAuditEvent(`Manually triggered ${name}`, 'System Config');
+      });
     showToast(`${name} executed at ${now}`);
   };
 

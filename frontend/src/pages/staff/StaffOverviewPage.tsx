@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import StaffSidebar from '@/components/layout/StaffSidebar';
 import { useNotifications } from '@/store/NotificationContext';
+import { flightApi } from '@/api/flightApi';
 
 interface TurnaroundItem {
   id: string;
@@ -144,6 +145,10 @@ export default function StaffOverviewPage() {
   }, []);
 
   const handleAdvanceStage = (id: string) => {
+    const target = turnarounds.find((t) => t.id === id);
+    if (target) {
+      void flightApi.advanceTurnaround(target.flight).catch(() => {});
+    }
     setTurnarounds((prev) =>
       prev.map((item) => {
         if (item.id !== id) return item;
