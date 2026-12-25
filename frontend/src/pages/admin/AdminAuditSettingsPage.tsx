@@ -11,85 +11,9 @@ import {
   Terminal,
   Users,
 } from 'lucide-react';
+import AdminSidebar from '@/components/layout/AdminSidebar';
 import GlassCard from '@/components/ui/GlassCard';
-
-type AuditStatus = 'SUCCESS' | 'WARNING' | 'BLOCKED';
-
-interface AuditEvent {
-  id: string;
-  time: string;
-  actor: string;
-  action: string;
-  resource: string;
-  ip: string;
-  status: AuditStatus;
-}
-
-const INITIAL_AUDIT_LOGS: AuditEvent[] = [
-  {
-    id: 'ev-1',
-    time: '17:46:12',
-    actor: 'Admin_SarahK',
-    action: 'Assigned Gate B12 to AH-514',
-    resource: 'Gate Assignment',
-    ip: '10.42.18.104',
-    status: 'SUCCESS',
-  },
-  {
-    id: 'ev-2',
-    time: '17:44:58',
-    actor: 'Sys_CronSync',
-    action: 'Synced 142 AODB flight legs',
-    resource: 'System Config',
-    ip: '127.0.0.1',
-    status: 'SUCCESS',
-  },
-  {
-    id: 'ev-3',
-    time: '17:41:09',
-    actor: 'Ops_MarcusV',
-    action: 'Updated T3 capacity to 4,200/hr',
-    resource: 'System Config',
-    ip: '10.42.19.88',
-    status: 'SUCCESS',
-  },
-  {
-    id: 'ev-4',
-    time: '17:38:27',
-    actor: 'API_LH_Feed',
-    action: 'Rate limit threshold 85% reached',
-    resource: 'API & Tokens',
-    ip: '185.44.12.9',
-    status: 'WARNING',
-  },
-  {
-    id: 'ev-5',
-    time: '17:33:14',
-    actor: 'Sec_Gateway',
-    action: 'Blocked expired mTLS client cert',
-    resource: 'Auth Gateway',
-    ip: '91.203.14.77',
-    status: 'BLOCKED',
-  },
-  {
-    id: 'ev-6',
-    time: '17:29:03',
-    actor: 'Admin_ElenaR',
-    action: 'Rotated BA Partner API token',
-    resource: 'API & Tokens',
-    ip: '10.42.18.112',
-    status: 'SUCCESS',
-  },
-  {
-    id: 'ev-7',
-    time: '17:21:45',
-    actor: 'Admin_SarahK',
-    action: 'Set Crosswind Advisory standby',
-    resource: 'Alert Banner',
-    ip: '10.42.18.104',
-    status: 'SUCCESS',
-  },
-];
+import { useAuditLog, type AuditStatus } from '@/store/AuditLogContext';
 
 const THROUGHPUT_TODAY = [36, 62, 68, 66, 78, 96, 86, 58, 32];
 const THROUGHPUT_7D = [42, 55, 64, 70, 74, 88, 82, 61, 40];
@@ -120,9 +44,10 @@ function getUtcClock(): string {
 }
 
 export default function AdminAuditSettingsPage() {
+  const { logs, streamingEnabled, setStreamingEnabled, logAuditEvent, exportAuditCsv } =
+    useAuditLog();
   const [utcTime, setUtcTime] = useState<string>(getUtcClock);
   const [throughputMode, setThroughputMode] = useState<'today' | '7d'>('today');
-  const [logs, setLogs] = useState<AuditEvent[]>(INITIAL_AUDIT_LOGS);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [severityFilter, setSeverityFilter] = useState<'ALL' | AuditStatus>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -150,19 +75,7 @@ export default function AdminAuditSettingsPage() {
   };
 
   const pushAuditEvent = (action: string, resource: string) => {
-    const now = getUtcClock();
-    setLogs((prev) => [
-      {
-        id: `ev-${Date.now()}`,
-        time: now,
-        actor: 'Admin_SarahK',
-        action,
-        resource,
-        ip: '10.42.18.104',
-        status: 'SUCCESS',
-      },
-      ...prev,
-    ]);
+    logAuditEvent(action, resource, 'SUCCESS');
   };
 
   const categories = useMemo(
@@ -224,11 +137,14 @@ export default function AdminAuditSettingsPage() {
   };
 
   const handleExportAudit = () => {
-    showToast(`Exported ${filteredLogs.length} SHA-256 verified audit records`);
+    exportAuditCsv(filteredLogs);
+    showToast(`Downloaded CSV with ${filteredLogs.length} SHA-256 verified audit records`);
   };
 
   return (
-    <div className="min-h-screen bg-[#080B11] text-slate-100 flex flex-col">
+    <div className="h-screen bg-[#080B11] text-slate-100 flex overflow-hidden">
+      <AdminSidebar />
+      <div className="flex-1 min-w-0 h-screen overflow-y-auto flex flex-col">
       {/* Top SysAdmin Header */}
       <header className="sticky top-0 z-40 w-full bg-[#080B11]/95 backdrop-blur-md border-b border-slate-800/80">
         <div className="max-w-[1440px] mx-auto px-6 h-16 flex items-center justify-between gap-4">
@@ -475,10 +391,26 @@ export default function AdminAuditSettingsPage() {
                   </div>
                 </div>
 
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 font-mono text-[10px] font-semibold tracking-wider text-emerald-400 uppercase shrink-0">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  STREAMING
-                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !streamingEnabled;
+                    setStreamingEnabled(next);
+                    showToast(next ? 'Live audit stream resumed' : 'Live audit stream paused');
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-mono text-[10px] font-semibold tracking-wider uppercase shrink-0 transition-colors ${
+                    streamingEnabled
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/15'
+                      : 'bg-slate-800/70 border-slate-700 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      streamingEnabled ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
+                    }`}
+                  />
+                  {streamingEnabled ? 'STREAMING' : 'PAUSED'}
+                </button>
               </div>
 
               {/* Filter Bar */}
@@ -797,6 +729,7 @@ export default function AdminAuditSettingsPage() {
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
     </div>
   );
 }
