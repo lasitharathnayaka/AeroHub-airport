@@ -1,0 +1,11 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* TODO: Add custom glassmorphism utilities, scrollbar styling, and keyframe animations */
+@layer base {
+  body {
+    background-color: #080b11;
+    color: #f8fafc;
+  }
+}
