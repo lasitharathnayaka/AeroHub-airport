@@ -33,6 +33,7 @@ interface NotificationContextValue {
   markAsRead: (id: string) => void;
   dismissAlert: (id: string) => void;
   clearAll: () => void;
+  pushCustomAlert: (title: string, message: string, category: AlertCategory) => void;
   triggerSimulatedAlert: () => void;
 }
 
@@ -156,6 +157,13 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     pushAlert(template);
   }, [streamCursor, pushAlert]);
 
+  const pushCustomAlert = useCallback(
+    (title: string, message: string, category: AlertCategory) => {
+      pushAlert({ title, message, category });
+    },
+    [pushAlert]
+  );
+
   const togglePref = useCallback(
     (category: AlertCategory, label: string) => {
       setPrefs((prev) => {
@@ -214,6 +222,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       markAsRead,
       dismissAlert,
       clearAll,
+      pushCustomAlert,
       triggerSimulatedAlert,
     }),
     [
@@ -226,6 +235,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       markAsRead,
       dismissAlert,
       clearAll,
+      pushCustomAlert,
       triggerSimulatedAlert,
     ]
   );

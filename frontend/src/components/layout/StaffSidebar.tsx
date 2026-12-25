@@ -3,10 +3,10 @@ import {
   ArrowLeftRight,
   Bell,
   LayoutGrid,
-  Monitor,
   Plane,
   Users,
 } from 'lucide-react';
+import { useNotifications } from '@/store/NotificationContext';
 
 interface StaffNavItem {
   label: string;
@@ -15,27 +15,28 @@ interface StaffNavItem {
   badge?: { value: string; tone: 'sky' | 'amber' };
 }
 
-const STAFF_NAV_ITEMS: StaffNavItem[] = [
-  { label: 'Overview', to: '/staff/overview', icon: LayoutGrid },
-  {
-    label: 'My Airline Flights',
-    to: '/staff',
-    icon: Plane,
-    badge: { value: '18', tone: 'sky' },
-  },
-  { label: 'Passenger Manifest', to: '/staff/manifest', icon: Users },
-  { label: 'Check-In Counters', to: '/staff/counters', icon: Monitor },
-  {
-    label: 'Notifications',
-    to: '/staff/notifications',
-    icon: Bell,
-    badge: { value: '3', tone: 'amber' },
-  },
-];
-
 export default function StaffSidebar() {
+  const { unreadCount } = useNotifications();
+
+  const staffNavItems: StaffNavItem[] = [
+    { label: 'Overview', to: '/staff', icon: LayoutGrid },
+    {
+      label: 'My Airline Flights',
+      to: '/staff/flights',
+      icon: Plane,
+      badge: { value: '18', tone: 'sky' },
+    },
+    { label: 'Manifest & Counters', to: '/staff/manifest', icon: Users },
+    {
+      label: 'Notifications',
+      to: '/staff/notifications',
+      icon: Bell,
+      badge: unreadCount > 0 ? { value: String(unreadCount), tone: 'amber' } : undefined,
+    },
+  ];
+
   return (
-    <aside className="w-[235px] shrink-0 bg-[#0A0E17] border-r border-slate-800/80 hidden lg:flex flex-col justify-between min-h-screen">
+    <aside className="w-[235px] shrink-0 bg-[#0A0E17] border-r border-slate-800/80 hidden lg:flex flex-col justify-between h-screen sticky top-0 overflow-y-auto">
       <div>
         {/* Brand Header */}
         <div className="px-5 py-5 border-b border-slate-800/70">
@@ -59,7 +60,7 @@ export default function StaffSidebar() {
 
         {/* Navigation Links */}
         <nav className="p-3 space-y-1">
-          {STAFF_NAV_ITEMS.map((item) => {
+          {staffNavItems.map((item) => {
             const Icon = item.icon;
             return (
               <NavLink
