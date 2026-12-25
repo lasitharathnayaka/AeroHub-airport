@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   AlertTriangle,
@@ -152,6 +152,10 @@ export default function StaffDashboardPage() {
   const [selectedId, setSelectedId] = useState<string>(INITIAL_DISPATCH_FLIGHTS[0].id);
   const [terminalFilter, setTerminalFilter] = useState<'ALL' | 'Terminal A' | 'Terminal B'>('ALL');
   const [drawerOpen, setDrawerOpen] = useState<boolean>(true);
+  const [counterModalFlightId, setCounterModalFlightId] = useState<string | null>(null);
+  const [modalGate, setModalGate] = useState<string>('');
+  const [modalCounters, setModalCounters] = useState<string>('');
+  const [modalTerminal, setModalTerminal] = useState<'Terminal A' | 'Terminal B'>('Terminal B');
   const [utcTime, setUtcTime] = useState<string>(getUtcTimeString);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -165,11 +169,16 @@ export default function StaffDashboardPage() {
   const [draftEtd, setDraftEtd] = useState<string>(
     selectedFlight.etd === '--:--' ? selectedFlight.std : selectedFlight.etd
   );
+  const [draftGate, setDraftGate] = useState<string>(selectedFlight.gate);
+  const [draftCounters, setDraftCounters] = useState<string>(selectedFlight.counters);
   const [draftNote, setDraftNote] = useState<string>(selectedFlight.note);
+  const gateInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setDraftStatus(selectedFlight.status);
     setDraftEtd(selectedFlight.etd === '--:--' ? selectedFlight.std : selectedFlight.etd);
+    setDraftGate(selectedFlight.gate);
+    setDraftCounters(selectedFlight.counters);
     setDraftNote(selectedFlight.note);
   }, [selectedFlight]);
 
@@ -203,6 +212,38 @@ export default function StaffDashboardPage() {
     setDrawerOpen(true);
   };
 
+  const handleOpenCounterModal = (flight: DispatchFlight) => {
+    setSelectedId(flight.id);
+    setCounterModalFlightId(flight.id);
+    setModalGate(flight.gate === '--' ? 'B24' : flight.gate);
+    setModalCounters(flight.counters);
+    setModalTerminal(flight.terminal);
+  };
+
+  const handleSaveCounterGate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!counterModalFlightId) return;
+    const cleanGate = modalGate.trim().toUpperCase() || 'B24';
+    const cleanCounters = modalCounters.trim().toUpperCase() || 'C01-05';
+    setFlights((prev) =>
+      prev.map((f) =>
+        f.id === counterModalFlightId
+          ? {
+              ...f,
+              gate: cleanGate,
+              counters: cleanCounters,
+              terminal: modalTerminal,
+            }
+          : f
+      )
+    );
+    const target = flights.find((f) => f.id === counterModalFlightId);
+    setCounterModalFlightId(null);
+    showToast(
+      `Updated ${target?.flightNumber ?? 'flight'} to Gate ${cleanGate} · Counters ${cleanCounters} (${modalTerminal})`
+    );
+  };
+
   const handleCycleTerminal = () => {
     setTerminalFilter((prev) =>
       prev === 'ALL' ? 'Terminal B' : prev === 'Terminal B' ? 'Terminal A' : 'ALL'
@@ -217,30 +258,34 @@ export default function StaffDashboardPage() {
               ...f,
               status: draftStatus,
               etd: draftStatus === 'CANCELLED' ? '--:--' : draftEtd,
+              gate: draftStatus === 'CANCELLED' ? '--' : draftGate.trim().toUpperCase() || f.gate,
+              counters: draftCounters.trim().toUpperCase() || f.counters,
               note: draftNote,
             }
           : f
       )
     );
     showToast(
-      `Broadcasted ${draftStatus.replace('_', ' ')} update for ${selectedFlight.flightNumber} to ${selectedFlight.subscribers} passengers`
+      `Broadcasted ${draftStatus.replace('_', ' ')} update (Gate ${draftGate.toUpperCase()} · ${draftCounters.toUpperCase()}) for ${selectedFlight.flightNumber}`
     );
   };
 
   const handleDiscard = () => {
     setDraftStatus(selectedFlight.status);
     setDraftEtd(selectedFlight.etd === '--:--' ? selectedFlight.std : selectedFlight.etd);
+    setDraftGate(selectedFlight.gate);
+    setDraftCounters(selectedFlight.counters);
     setDraftNote(selectedFlight.note);
     showToast('Changes discarded');
   };
 
   return (
-    <div className="min-h-screen bg-[#080B11] text-slate-100 flex">
+    <div className="h-screen overflow-hidden bg-[#080B11] text-slate-100 flex">
       {/* Left Staff Sidebar */}
       <StaffSidebar />
 
       {/* Center Operations Workspace */}
-      <main className="flex-1 min-w-0 px-6 py-6 overflow-y-auto">
+      <main className="flex-1 min-w-0 h-screen px-6 py-6 overflow-y-auto">
         {/* Top Bar */}
         <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
@@ -456,10 +501,9 @@ export default function StaffDashboardPage() {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleSelectFlight(flight.id);
-                              showToast(`Gate & counter editor focused for ${flight.flightNumber}`);
+                              handleOpenCounterModal(flight);
                             }}
-                            className="px-2.5 py-1 rounded-md bg-[#0A0F18] hover:bg-[#151E2E] border border-slate-800 text-[10px] font-medium text-slate-300 transition-colors"
+                            className="px-2.5 py-1 rounded-md bg-[#0A0F18] hover:bg-[#151E2E] border border-slate-700 hover:border-sky-500/50 text-[10px] font-medium text-slate-200 hover:text-[#38BDF8] transition-colors"
                           >
                             Edit Counter/Gate
                           </button>
@@ -476,7 +520,7 @@ export default function StaffDashboardPage() {
 
       {/* Right Live Dispatch Control Drawer */}
       {drawerOpen && (
-        <aside className="w-full xl:w-[350px] shrink-0 bg-[#0A0E17] border-l border-slate-800/80 p-6 flex flex-col justify-between">
+        <aside className="w-full xl:w-[355px] shrink-0 h-screen overflow-y-auto bg-[#0A0E17] border-l border-slate-800/80 p-5 flex flex-col justify-between">
           <div>
             {/* Drawer Header */}
             <div className="flex items-start justify-between gap-3">
@@ -557,6 +601,35 @@ export default function StaffDashboardPage() {
                 </p>
               </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-mono text-[10px] font-semibold tracking-widest text-slate-400 uppercase mb-1.5">
+                    ASSIGNED GATE
+                  </label>
+                  <input
+                    ref={gateInputRef}
+                    type="text"
+                    value={draftGate}
+                    onChange={(e) => setDraftGate(e.target.value)}
+                    disabled={draftStatus === 'CANCELLED'}
+                    placeholder="B24"
+                    className="w-full px-3 py-2 rounded-xl bg-[#101622] border border-slate-800 font-mono text-xs font-bold text-[#38BDF8] uppercase focus:outline-none focus:border-sky-500/60 disabled:opacity-50"
+                  />
+                </div>
+                <div>
+                  <label className="block font-mono text-[10px] font-semibold tracking-widest text-slate-400 uppercase mb-1.5">
+                    COUNTERS
+                  </label>
+                  <input
+                    type="text"
+                    value={draftCounters}
+                    onChange={(e) => setDraftCounters(e.target.value)}
+                    placeholder="C14-18"
+                    className="w-full px-3 py-2 rounded-xl bg-[#101622] border border-slate-800 font-mono text-xs font-bold text-white uppercase focus:outline-none focus:border-sky-500/60"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block font-mono text-[10px] font-semibold tracking-widest text-slate-400 uppercase mb-1.5">
                   OPERATIONAL REASON / PASSENGER NOTE
@@ -602,6 +675,146 @@ export default function StaffDashboardPage() {
           </div>
         </aside>
       )}
+
+      {/* Dedicated Edit Counter / Gate Modal */}
+      <AnimatePresence>
+        {counterModalFlightId && (() => {
+          const modalFlight = flights.find((f) => f.id === counterModalFlightId);
+          if (!modalFlight) return null;
+          const quickGates =
+            modalTerminal === 'Terminal B'
+              ? ['B18', 'B19', 'B22', 'B24', 'B28', 'B29']
+              : ['A04', 'A08', 'A11', 'A12', 'A14', 'A18'];
+
+          return (
+            <>
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setCounterModalFlightId(null)}
+                className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs"
+              />
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.95, y: 12 }}
+                transition={{ duration: 0.18 }}
+                className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none"
+              >
+                <form
+                  onSubmit={handleSaveCounterGate}
+                  className="pointer-events-auto w-full max-w-[440px] rounded-2xl bg-[#0B111D] border border-slate-700/80 p-6 shadow-[0_24px_60px_rgba(0,0,0,0.75)]"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-mono text-[10px] font-bold tracking-widest text-[#38BDF8] uppercase">
+                        COUNTER &amp; GATE ASSIGNMENT
+                      </p>
+                      <h3 className="font-display font-bold text-lg text-white mt-1">
+                        {modalFlight.flightNumber} · {modalFlight.destination}
+                      </h3>
+                      <p className="font-mono text-[11px] text-slate-400 mt-0.5">
+                        {modalFlight.routeCode} · {modalFlight.aircraftFull}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCounterModalFlightId(null)}
+                      className="w-8 h-8 rounded-lg bg-[#111827] hover:bg-[#1E293B] border border-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="mt-5 space-y-4">
+                    <div>
+                      <label className="block font-mono text-[10px] font-semibold tracking-widest text-slate-400 uppercase mb-1.5">
+                        TERMINAL CONCOURSE
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(['Terminal A', 'Terminal B'] as const).map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => setModalTerminal(t)}
+                            className={`py-2 rounded-xl border text-xs font-semibold transition-colors ${
+                              modalTerminal === t
+                                ? 'bg-[#0E243B] border-sky-500/45 text-[#38BDF8]'
+                                : 'bg-[#070A10] border-slate-800 text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {t}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-mono text-[10px] font-semibold tracking-widest text-slate-400 uppercase mb-1.5">
+                        BOARDING GATE
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={modalGate}
+                        onChange={(e) => setModalGate(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#070A10] border border-slate-800 font-mono text-sm font-bold text-[#38BDF8] uppercase focus:outline-none focus:border-sky-500/60"
+                      />
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {quickGates.map((g) => (
+                          <button
+                            key={g}
+                            type="button"
+                            onClick={() => setModalGate(g)}
+                            className={`px-2.5 py-1 rounded-md font-mono text-[11px] font-semibold border transition-colors ${
+                              modalGate.toUpperCase() === g
+                                ? 'bg-[#38BDF8] border-[#38BDF8] text-[#080B11]'
+                                : 'bg-[#070A10] border-slate-800 text-slate-300 hover:border-slate-600'
+                            }`}
+                          >
+                            {g}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-mono text-[10px] font-semibold tracking-widest text-slate-400 uppercase mb-1.5">
+                        CHECK-IN COUNTERS
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={modalCounters}
+                        onChange={(e) => setModalCounters(e.target.value)}
+                        placeholder="e.g. C14-18"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#070A10] border border-slate-800 font-mono text-sm font-bold text-white uppercase focus:outline-none focus:border-sky-500/60"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-6 flex items-center justify-end gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setCounterModalFlightId(null)}
+                      className="px-4 py-2.5 rounded-xl bg-[#111827] hover:bg-[#1E293B] border border-slate-800 text-xs font-semibold text-slate-300"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-5 py-2.5 rounded-xl bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#080B11] text-xs font-bold shadow-[0_0_18px_rgba(56,189,248,0.25)]"
+                    >
+                      Save Gate &amp; Counter
+                    </button>
+                  </div>
+                </form>
+              </motion.div>
+            </>
+          );
+        })()}
+      </AnimatePresence>
 
       {/* Toast Notification */}
       <AnimatePresence>

@@ -9,8 +9,10 @@ import MyTripsAlertsPage from '@/pages/passenger/MyTripsAlertsPage';
 import TerminalMapPage from '@/pages/public/TerminalMapPage';
 import BaggageTrackerPage from '@/pages/public/BaggageTrackerPage';
 import AuthPage from '@/pages/public/AuthPage';
+import StaffOverviewPage from '@/pages/staff/StaffOverviewPage';
 import StaffDashboardPage from '@/pages/staff/StaffDashboardPage';
 import StaffManifestPage from '@/pages/staff/StaffManifestPage';
+import StaffNotificationsPage from '@/pages/staff/StaffNotificationsPage';
 import AdminControlCenterPage from '@/pages/admin/AdminControlCenterPage';
 import AdminAuditSettingsPage from '@/pages/admin/AdminAuditSettingsPage';
 
@@ -29,9 +31,11 @@ export default function AppRouter() {
         <Route path="/terminal-map" element={<TerminalMapPage />} />
         <Route path="/baggage" element={<BaggageTrackerPage />} />
         <Route path="/auth" element={<AuthPage />} />
-        <Route path="/staff" element={<StaffDashboardPage />} />
+        <Route path="/staff" element={<StaffOverviewPage />} />
+        <Route path="/staff/flights" element={<StaffDashboardPage />} />
+        <Route path="/staff/notifications" element={<StaffNotificationsPage />} />
         <Route path="/staff/manifest" element={<StaffManifestPage />} />
-        <Route path="/staff/counters" element={<StaffManifestPage />} />
+        <Route path="/staff/counters" element={<Navigate to="/staff/manifest" replace />} />
         <Route path="/admin" element={<AdminControlCenterPage />} />
         <Route path="/admin/audit" element={<AdminAuditSettingsPage />} />
         <Route path="/flights" element={<Navigate to="/departures" replace />} />

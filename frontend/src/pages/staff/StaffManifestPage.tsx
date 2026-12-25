@@ -2,13 +2,17 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ArrowLeft,
   ArrowUpCircle,
   ClipboardList,
   Clock,
+  Luggage,
   Megaphone,
   Monitor,
+  Printer,
   Scale,
   Search,
+  X,
 } from 'lucide-react';
 import GlassCard from '@/components/ui/GlassCard';
 import CountdownTimer from '@/components/ui/CountdownTimer';
@@ -177,6 +181,15 @@ export default function StaffManifestPage() {
   const [classFilter, setClassFilter] = useState<string>('ALL');
   const [toast, setToast] = useState<string | null>(null);
 
+  // Interactive modals for Passenger Manifest staff actions
+  const [activeModal, setActiveModal] = useState<{
+    type: 'details' | 'reassign' | 'bagtag';
+    passengerId: string;
+  } | null>(null);
+  const [draftSeat, setDraftSeat] = useState<string>('');
+  const [draftCabin, setDraftCabin] = useState<CabinTier>('Economy');
+  const [bagWeight, setBagWeight] = useState<string>('21.4');
+
   const showToast = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast(null), 2600);
@@ -189,8 +202,54 @@ export default function StaffManifestPage() {
     [passengers]
   );
 
+  const extraBags = useMemo(
+    () =>
+      passengers.reduce((sum, p) => sum + p.bags, 0) -
+      INITIAL_PASSENGERS.reduce((sum, p) => sum + p.bags, 0),
+    [passengers]
+  );
+
   const boardedCount = 74 + extraBoarded;
   const boardedPct = Math.min(100, Math.round((boardedCount / 242) * 100));
+  const totalBagsCount = 210 + extraBags;
+  const bagsPct = Math.min(100, Math.round((totalBagsCount / 242) * 100));
+
+  const modalPassenger = useMemo(
+    () =>
+      activeModal
+        ? passengers.find((p) => p.id === activeModal.passengerId) ?? null
+        : null,
+    [activeModal, passengers]
+  );
+
+  const openModal = (type: 'details' | 'reassign' | 'bagtag', p: ManifestPassenger) => {
+    setDraftSeat(p.seat);
+    setDraftCabin(p.cabin);
+    setBagWeight((16 + (p.pnr.charCodeAt(0) % 7) + 0.4).toFixed(1));
+    setActiveModal({ type, passengerId: p.id });
+  };
+
+  const handleSaveSeat = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!modalPassenger) return;
+    const cleanSeat = draftSeat.trim().toUpperCase() || modalPassenger.seat;
+    setPassengers((prev) =>
+      prev.map((p) =>
+        p.id === modalPassenger.id ? { ...p, seat: cleanSeat, cabin: draftCabin } : p
+      )
+    );
+    showToast(`Reassigned ${modalPassenger.name} to Seat ${cleanSeat} (${draftCabin})`);
+    setActiveModal(null);
+  };
+
+  const handlePrintBagTag = () => {
+    if (!modalPassenger) return;
+    setPassengers((prev) =>
+      prev.map((p) => (p.id === modalPassenger.id ? { ...p, bags: p.bags + 1 } : p))
+    );
+    showToast(`Dispatched RFID bag tag (${bagWeight} KG) for ${modalPassenger.name}`);
+    setActiveModal(null);
+  };
 
   const filteredPassengers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -232,11 +291,14 @@ export default function StaffManifestPage() {
           <div className="flex items-center gap-3.5">
             <Link
               to="/staff"
-              title="Back to Staff Operations Portal"
-              className="w-10 h-10 rounded-xl bg-[#101C2E] border border-sky-500/25 hover:border-sky-400/50 flex items-center justify-center transition-colors shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#101622] hover:bg-[#172133] border border-slate-800 text-xs font-semibold text-slate-200 transition-colors shrink-0"
             >
-              <ClipboardList className="w-5 h-5 text-[#38BDF8]" />
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Staff Portal
             </Link>
+            <div className="w-10 h-10 rounded-xl bg-[#101C2E] border border-sky-500/25 flex items-center justify-center shrink-0">
+              <ClipboardList className="w-5 h-5 text-[#38BDF8]" />
+            </div>
             <div>
               <div className="flex items-center gap-2.5 flex-wrap">
                 <h1 className="font-display font-bold text-lg sm:text-xl text-white tracking-tight">
@@ -291,7 +353,12 @@ export default function StaffManifestPage() {
             value={String(boardedCount)}
             valueClass="text-[#38BDF8]"
           />
-          <RingKpi percent={87} color="#F59E0B" label="BAGGAGE CHECKED" value="210 bags" />
+          <RingKpi
+            percent={bagsPct}
+            color="#F59E0B"
+            label="BAGGAGE CHECKED"
+            value={`${totalBagsCount} bags`}
+          />
         </section>
 
         {/* Main Split: Counter 24 Controls (Left 4) + Passenger Manifest (Right 8) */}
@@ -544,9 +611,7 @@ export default function StaffManifestPage() {
                             {isBoarded ? (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  showToast(`Viewing boarding record for ${p.name} (${p.pnr})`)
-                                }
+                                onClick={() => openModal('details', p)}
                                 className="px-3 py-1.5 rounded-lg bg-[#151E2E] hover:bg-[#1E293B] border border-slate-700/70 text-slate-200 text-[11px] font-semibold transition-colors"
                               >
                                 View Details
@@ -563,10 +628,16 @@ export default function StaffManifestPage() {
 
                             <button
                               type="button"
-                              onClick={() =>
-                                showToast(`${p.secondaryAction} triggered for ${p.name}`)
-                              }
-                              className="px-3 py-1.5 rounded-lg bg-[#111827] hover:bg-[#1A2438] border border-slate-700/70 text-slate-300 text-[11px] font-medium transition-colors"
+                              onClick={() => {
+                                if (p.secondaryAction === 'Reassign Seat') {
+                                  openModal('reassign', p);
+                                } else if (p.secondaryAction === 'Print Bag Tag') {
+                                  openModal('bagtag', p);
+                                } else {
+                                  openModal('details', p);
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-lg bg-[#111827] hover:bg-[#1A2438] border border-slate-700/70 hover:border-sky-500/40 text-slate-300 hover:text-[#38BDF8] text-[11px] font-medium transition-colors"
                             >
                               {p.secondaryAction}
                             </button>
@@ -589,6 +660,214 @@ export default function StaffManifestPage() {
           </GlassCard>
         </section>
       </main>
+
+      {/* Interactive Staff Action Modals (Details / Reassign Seat / Print Bag Tag) */}
+      <AnimatePresence>
+        {activeModal && modalPassenger && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setActiveModal(null)}
+              className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 12 }}
+              transition={{ duration: 0.18 }}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none"
+            >
+              <div className="pointer-events-auto w-full max-w-[440px] rounded-2xl bg-[#0B111D] border border-slate-700/80 p-6 shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
+                {/* Modal Header */}
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-mono text-[10px] font-bold tracking-widest text-[#38BDF8] uppercase">
+                      {activeModal.type === 'details'
+                        ? 'PASSENGER BOARDING RECORD'
+                        : activeModal.type === 'reassign'
+                          ? 'SEAT REASSIGNMENT'
+                          : 'RFID BAG TAG DISPATCH'}
+                    </p>
+                    <h3 className="font-display font-bold text-lg text-white mt-1">
+                      {modalPassenger.name}
+                    </h3>
+                    <p className="font-mono text-[11px] text-slate-400 mt-0.5">
+                      PNR {modalPassenger.pnr} · {modalPassenger.zone} · AH-514 to DXB
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveModal(null)}
+                    className="w-8 h-8 rounded-lg bg-[#111827] hover:bg-[#1E293B] border border-slate-800 flex items-center justify-center text-slate-400 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Modal Body by Type */}
+                {activeModal.type === 'details' && (
+                  <div className="mt-5 space-y-4">
+                    <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#070A10] border border-slate-800 p-4 font-mono text-xs">
+                      <div>
+                        <p className="text-[10px] text-slate-500 uppercase">CABIN CLASS</p>
+                        <p className="font-bold text-[#38BDF8] mt-1">{modalPassenger.cabin}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-slate-500 uppercase">ASSIGNED SEAT</p>
+                        <p className="font-bold text-white mt-1">{modalPassenger.seat}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-slate-500 uppercase">BOARDING STATUS</p>
+                        <p className="font-bold text-emerald-400 mt-1">
+                          {modalPassenger.status.replace('_', ' ')}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-slate-500 uppercase">CHECKED BAGS</p>
+                        <p className="font-bold text-white mt-1">
+                          {modalPassenger.bags} {modalPassenger.bags === 1 ? 'pc' : 'pcs'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openModal('reassign', modalPassenger)}
+                        className="px-3.5 py-2 rounded-xl bg-[#111827] hover:bg-[#1E293B] border border-slate-700 text-xs font-semibold text-slate-200"
+                      >
+                        Reassign Seat
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openModal('bagtag', modalPassenger)}
+                        className="px-3.5 py-2 rounded-xl bg-[#102438] hover:bg-[#16324E] border border-sky-500/35 text-xs font-semibold text-[#38BDF8]"
+                      >
+                        Print Bag Tag
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {activeModal.type === 'reassign' && (
+                  <form onSubmit={handleSaveSeat} className="mt-5 space-y-4">
+                    <div>
+                      <label className="block font-mono text-[10px] font-semibold tracking-widest text-slate-400 uppercase mb-1.5">
+                        CABIN TIER
+                      </label>
+                      <div className="grid grid-cols-3 gap-2">
+                        {(['Business', 'Premium', 'Economy'] as CabinTier[]).map((tier) => (
+                          <button
+                            key={tier}
+                            type="button"
+                            onClick={() => setDraftCabin(tier)}
+                            className={`py-2 rounded-xl border text-xs font-semibold transition-colors ${
+                              draftCabin === tier
+                                ? 'bg-[#0E243B] border-sky-500/45 text-[#38BDF8]'
+                                : 'bg-[#070A10] border-slate-800 text-slate-400 hover:text-white'
+                            }`}
+                          >
+                            {tier}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-mono text-[10px] font-semibold tracking-widest text-slate-400 uppercase mb-1.5">
+                        NEW SEAT NUMBER
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={draftSeat}
+                        onChange={(e) => setDraftSeat(e.target.value)}
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-[#070A10] border border-slate-800 font-mono text-sm font-bold text-[#38BDF8] uppercase focus:outline-none focus:border-sky-500/60"
+                      />
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {['03A', '04D', '12A', '14A', '18F', '22C'].map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => setDraftSeat(s)}
+                            className={`px-2.5 py-1 rounded-md font-mono text-[11px] font-semibold border transition-colors ${
+                              draftSeat.toUpperCase() === s
+                                ? 'bg-[#38BDF8] border-[#38BDF8] text-[#080B11]'
+                                : 'bg-[#070A10] border-slate-800 text-slate-300 hover:border-slate-600'
+                            }`}
+                          >
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2.5 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveModal(null)}
+                        className="px-4 py-2 rounded-xl bg-[#111827] border border-slate-800 text-xs font-semibold text-slate-300"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-4 py-2 rounded-xl bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#080B11] text-xs font-bold"
+                      >
+                        Confirm Seat
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {activeModal.type === 'bagtag' && (
+                  <div className="mt-5 space-y-4">
+                    <div className="rounded-xl bg-[#070A10] border border-slate-800 p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-2 font-mono text-xs font-bold text-[#38BDF8]">
+                          <Luggage className="w-4 h-4" />
+                          TAG BG-{modalPassenger.pnr.slice(0, 4)}92
+                        </span>
+                        <span className="font-mono text-[10px] font-bold text-emerald-400">
+                          SCALE #24A READY
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs text-slate-300 pt-2 border-t border-slate-800/80">
+                        <span>Logged Weight</span>
+                        <span className="font-mono font-bold text-white">{bagWeight} KG</span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs text-slate-300">
+                        <span>Routing</span>
+                        <span className="font-mono font-bold text-white">AH-514 → DXB (T3)</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setActiveModal(null)}
+                        className="px-4 py-2 rounded-xl bg-[#111827] border border-slate-800 text-xs font-semibold text-slate-300"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handlePrintBagTag}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#080B11] text-xs font-bold"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        Print &amp; Log Bag (+1 pc)
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
 
       {/* Toast */}
       <AnimatePresence>
