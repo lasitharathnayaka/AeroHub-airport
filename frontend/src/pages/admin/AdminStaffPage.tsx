@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Edit3,
@@ -13,18 +13,19 @@ import {
 import AdminSidebar from '@/components/layout/AdminSidebar';
 import GlassCard from '@/components/ui/GlassCard';
 import { useAuditLog } from '@/store/AuditLogContext';
+import { adminApi } from '@/api/adminApi';
 
 type StaffRole = 'AIRLINE_STAFF' | 'GATE_AGENT' | 'OPS_LEAD' | 'ADMIN';
 type StaffStatus = 'ON DUTY' | 'OFF DUTY' | 'SUSPENDED';
 
 interface StaffMember {
-  id: string;
+  id: string | number;
   employeeId: string;
   name: string;
   email: string;
   role: StaffRole;
   assignment: string;
-  shift: 'Alpha (06–14)' | 'Bravo (14–22)' | 'Night (22–06)';
+  shift: 'Alpha (06–14)' | 'Bravo (14–22)' | 'Night (22–06)' | string;
   status: StaffStatus;
 }
 
@@ -120,9 +121,20 @@ export default function AdminStaffPage() {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'ALL' | StaffRole>('ALL');
   const [modalOpen, setModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | number | null>(null);
   const [form, setForm] = useState<Omit<StaffMember, 'id'>>(EMPTY_STAFF_FORM);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    adminApi
+      .listStaff()
+      .then((rows) => {
+        if (rows.length > 0) setStaff(rows as StaffMember[]);
+      })
+      .catch(() => {
+        // Keep seeded defaults when backend is offline
+      });
+  }, []);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -166,36 +178,54 @@ export default function AdminStaffPage() {
     setModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim() || !form.email.trim()) return;
 
-    if (editingId) {
-      setStaff((prev) =>
-        prev.map((m) => (m.id === editingId ? { ...m, ...form } : m))
-      );
-      logAuditEvent(`Updated staff profile for ${form.name} (${form.role})`, 'Staff RBAC');
+    if (editingId !== null) {
+      try {
+        const saved = await adminApi.updateStaff(editingId, form);
+        setStaff((prev) => prev.map((m) => (m.id === editingId ? (saved as StaffMember) : m)));
+      } catch {
+        setStaff((prev) =>
+          prev.map((m) => (m.id === editingId ? { ...m, ...form } : m))
+        );
+        logAuditEvent(`Updated staff profile for ${form.name} (${form.role})`, 'Staff RBAC');
+      }
       showToast(`Updated staff profile for ${form.name}`);
     } else {
-      setStaff((prev) => [{ id: `st-${Date.now()}`, ...form }, ...prev]);
-      logAuditEvent(`Added staff member ${form.name} (${form.role})`, 'Staff RBAC');
+      try {
+        const created = await adminApi.createStaff(form);
+        setStaff((prev) => [created as StaffMember, ...prev]);
+      } catch {
+        setStaff((prev) => [{ id: `st-${Date.now()}`, ...form }, ...prev]);
+        logAuditEvent(`Added staff member ${form.name} (${form.role})`, 'Staff RBAC');
+      }
       showToast(`Added ${form.name} (${form.role}) to AeroHub staff directory`);
     }
     setModalOpen(false);
   };
 
-  const handleToggleDuty = (member: StaffMember) => {
+  const handleToggleDuty = async (member: StaffMember) => {
     const nextStatus: StaffStatus = member.status === 'ON DUTY' ? 'OFF DUTY' : 'ON DUTY';
     setStaff((prev) =>
       prev.map((m) => (m.id === member.id ? { ...m, status: nextStatus } : m))
     );
-    logAuditEvent(`Set ${member.name} duty status to ${nextStatus}`, 'Staff RBAC');
+    try {
+      await adminApi.toggleStaffDuty(member.id);
+    } catch {
+      logAuditEvent(`Set ${member.name} duty status to ${nextStatus}`, 'Staff RBAC');
+    }
     showToast(`${member.name} is now ${nextStatus}`);
   };
 
-  const handleRemove = (member: StaffMember) => {
+  const handleRemove = async (member: StaffMember) => {
     setStaff((prev) => prev.filter((m) => m.id !== member.id));
-    logAuditEvent(`Removed staff member ${member.name} (${member.employeeId})`, 'Staff RBAC', 'WARNING');
+    try {
+      await adminApi.deleteStaff(member.id);
+    } catch {
+      logAuditEvent(`Removed staff member ${member.name} (${member.employeeId})`, 'Staff RBAC', 'WARNING');
+    }
     showToast(`Removed ${member.name} from staff directory`);
   };
 

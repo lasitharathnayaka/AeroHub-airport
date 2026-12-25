@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -8,12 +8,16 @@ import {
   PackageCheck,
   PlaneLanding,
   PlaneTakeoff,
+  Radio,
   ShieldCheck,
   Tag,
 } from 'lucide-react';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import GlassCard from '@/components/ui/GlassCard';
+import { baggageApi } from '@/api/baggageApi';
+import { useAuth } from '@/store/AuthContext';
+import type { BaggageTrackDto } from '@/types/baggage';
 
 interface BaggageStageItem {
   id: string;
@@ -26,6 +30,9 @@ interface BaggageStageItem {
 
 interface BaggageRecord {
   tagId: string;
+  pnr?: string;
+  flightNumber?: string;
+  currentStage?: number;
   statusLabel: string;
   statusTone: 'emerald' | 'sky' | 'amber';
   flightSummary: string;
@@ -143,7 +150,32 @@ const BAGGAGE_RECORDS: Record<string, BaggageRecord> = {
   },
 };
 
-const QUICK_TAGS = ['BG-884920', 'BG-512044'] as const;
+const DEFAULT_QUICK_TAGS = ['BG-884920', 'BG-512044'];
+
+function mapDtoToRecord(dto: BaggageTrackDto): BaggageRecord {
+  const icons: BaggageStageItem['icon'][] = ['check', 'shield', 'takeoff', 'landing', 'carousel'];
+  return {
+    tagId: dto.tagNumber,
+    pnr: dto.pnr,
+    flightNumber: dto.flightNumber,
+    currentStage: dto.currentStage,
+    statusLabel: dto.status,
+    statusTone: dto.currentStage >= 4 ? 'emerald' : 'sky',
+    flightSummary: `${dto.flightNumber} · ${dto.routeSummary}`,
+    airlineAircraft: `${dto.passengerName} · ${dto.aircraftModel}`,
+    claimLocation: dto.claimCarousel,
+    weightKg: `${dto.weightKg} KG`,
+    allowanceNote: 'Within 23.0 kg allowance',
+    stages: dto.checkpoints.map((cp, idx) => ({
+      id: `cp-${idx}`,
+      label: cp.title,
+      timestamp: cp.timestampLabel,
+      location: cp.location,
+      state: cp.state === 'done' ? 'completed' : cp.state === 'active' ? 'active' : 'pending',
+      icon: icons[idx % icons.length],
+    })),
+  };
+}
 
 function StageIcon({ type }: { type: BaggageStageItem['icon'] }) {
   switch (type) {
@@ -162,17 +194,21 @@ function StageIcon({ type }: { type: BaggageStageItem['icon'] }) {
 
 export default function BaggageTrackerPage() {
   const [searchParams] = useSearchParams();
-  const initialTag = (searchParams.get('tag') ?? 'BG-884920').toUpperCase();
+  const { user } = useAuth();
+  const queryTag = searchParams.get('tag')?.toUpperCase() || '';
 
+  const [records, setRecords] = useState<Record<string, BaggageRecord>>(BAGGAGE_RECORDS);
+  const [quickTags, setQuickTags] = useState<string[]>(DEFAULT_QUICK_TAGS);
   const [activeTag, setActiveTag] = useState<string>(
-    BAGGAGE_RECORDS[initialTag] ? initialTag : 'BG-884920'
+    queryTag && BAGGAGE_RECORDS[queryTag] ? queryTag : 'BG-884920'
   );
-  const [inputTag, setInputTag] = useState<string>(initialTag);
+  const [inputTag, setInputTag] = useState<string>(queryTag || 'BG-884920');
+  const [advancing, setAdvancing] = useState<boolean>(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const record = useMemo(
-    () => BAGGAGE_RECORDS[activeTag] ?? BAGGAGE_RECORDS['BG-884920'],
-    [activeTag]
+    () => records[activeTag] ?? Object.values(records)[0],
+    [records, activeTag]
   );
 
   const showToast = (message: string) => {
@@ -180,20 +216,84 @@ export default function BaggageTrackerPage() {
     window.setTimeout(() => setToast(null), 2600);
   };
 
-  const handleTrackSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const normalized = inputTag.trim().toUpperCase();
-    if (BAGGAGE_RECORDS[normalized]) {
-      setActiveTag(normalized);
-      showToast(`Loaded live RFID telemetry for ${normalized}`);
-    } else {
-      showToast(`No live record for "${normalized || 'empty'}" — try BG-884920 or BG-512044`);
+  const fetchLiveBag = async (tagOrPnr: string, notify = false) => {
+    const normalized = tagOrPnr.trim().toUpperCase();
+    if (!normalized) return;
+    try {
+      const dto = await baggageApi.track(normalized);
+      const mapped = mapDtoToRecord(dto);
+      setRecords((prev) => ({ ...prev, [dto.tagNumber]: mapped }));
+      setQuickTags((prev) => (prev.includes(dto.tagNumber) ? prev : [dto.tagNumber, ...prev]));
+      setActiveTag(dto.tagNumber);
+      setInputTag(dto.tagNumber);
+      if (notify) showToast(`Loaded live RFID telemetry for ${dto.tagNumber} (${dto.flightNumber})`);
+    } catch {
+      if (records[normalized]) {
+        setActiveTag(normalized);
+        if (notify) showToast(`Loaded live RFID telemetry for ${normalized}`);
+      } else if (notify) {
+        showToast(`No baggage found for "${normalized}" — enter a Bag Tag or Booking PNR`);
+      }
     }
   };
 
+  useEffect(() => {
+    if (queryTag) {
+      void fetchLiveBag(queryTag, false);
+      return;
+    }
+
+    if (user?.email) {
+      baggageApi
+        .myBags(user.email)
+        .then((dtos) => {
+          if (dtos.length > 0) {
+            const nextRecords: Record<string, BaggageRecord> = {};
+            const tags: string[] = [];
+            for (const dto of dtos) {
+              nextRecords[dto.tagNumber] = mapDtoToRecord(dto);
+              tags.push(dto.tagNumber);
+            }
+            setRecords((prev) => ({ ...prev, ...nextRecords }));
+            setQuickTags(tags);
+            setActiveTag(tags[0]);
+            setInputTag(tags[0]);
+            return;
+          }
+          void fetchLiveBag('BG-884920', false);
+        })
+        .catch(() => {
+          void fetchLiveBag('BG-884920', false);
+        });
+    } else {
+      void fetchLiveBag('BG-884920', false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.email, queryTag]);
+
+  const handleAdvanceScan = async () => {
+    if (!record || advancing) return;
+    setAdvancing(true);
+    try {
+      const updated = await baggageApi.advanceStage(record.tagId);
+      const mapped = mapDtoToRecord(updated);
+      setRecords((prev) => ({ ...prev, [updated.tagNumber]: mapped }));
+      showToast(`RFID checkpoint updated: ${updated.status}`);
+    } catch {
+      showToast('Could not advance RFID checkpoint — check backend connection');
+    } finally {
+      setAdvancing(false);
+    }
+  };
+
+  const handleTrackSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void fetchLiveBag(inputTag, true);
+  };
+
   const handleSelectTag = (tag: string) => {
-    setActiveTag(tag);
     setInputTag(tag);
+    void fetchLiveBag(tag, false);
   };
 
   return (
@@ -222,7 +322,7 @@ export default function BaggageTrackerPage() {
                 type="text"
                 value={inputTag}
                 onChange={(e) => setInputTag(e.target.value)}
-                placeholder="Enter Bag Tag (e.g. BG-884920)"
+                placeholder="Bag Tag or PNR (e.g. BG-884920)"
                 className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-[#0D131F] border border-slate-800/90 font-mono text-xs font-semibold text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500/50 transition-colors"
               />
             </div>
@@ -251,9 +351,10 @@ export default function BaggageTrackerPage() {
                 </span>
               </div>
 
-              <div className="mt-4 flex items-center gap-2">
-                {QUICK_TAGS.map((tag) => {
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {quickTags.map((tag) => {
                   const isActive = tag === record.tagId;
+                  const flt = records[tag]?.flightNumber;
                   return (
                     <button
                       key={tag}
@@ -265,7 +366,7 @@ export default function BaggageTrackerPage() {
                           : 'bg-[#070A10] border-slate-800 text-slate-400 hover:text-white'
                       }`}
                     >
-                      {tag}
+                      {tag}{flt ? ` · ${flt}` : ''}
                     </button>
                   );
                 })}
@@ -401,7 +502,18 @@ export default function BaggageTrackerPage() {
               <p className="text-xs text-emerald-400 mt-1">{record.allowanceNote}</p>
             </div>
 
-            <div className="flex sm:justify-end">
+            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+              {(record.currentStage ?? 0) < 4 && (
+                <button
+                  type="button"
+                  disabled={advancing}
+                  onClick={handleAdvanceScan}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#0E2034] hover:bg-[#152E4A] border border-sky-500/35 text-[#38BDF8] text-xs font-semibold transition-colors disabled:opacity-60"
+                >
+                  <Radio className="w-3.5 h-3.5" />
+                  {advancing ? 'Scanning...' : 'Scan Next Checkpoint'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() =>
@@ -410,7 +522,7 @@ export default function BaggageTrackerPage() {
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#111827] hover:bg-[#1A2438] border border-slate-700/80 text-slate-200 text-xs font-semibold transition-colors"
               >
                 <AlertTriangle className="w-4 h-4 text-amber-400" />
-                Report Missing Baggage
+                Report Missing
               </button>
             </div>
           </div>

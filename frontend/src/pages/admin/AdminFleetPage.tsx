@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   CheckCircle2,
@@ -15,11 +15,12 @@ import {
 import AdminSidebar from '@/components/layout/AdminSidebar';
 import GlassCard from '@/components/ui/GlassCard';
 import { useAuditLog } from '@/store/AuditLogContext';
+import { adminApi } from '@/api/adminApi';
 
 type AircraftStatus = 'ACTIVE' | 'BOARDING' | 'IN FLIGHT' | 'MAINTENANCE';
 
 interface AircraftRecord {
-  id: string;
+  id: string | number;
   registration: string;
   airline: string;
   model: string;
@@ -133,7 +134,12 @@ const STATUS_STYLES: Record<AircraftStatus, string> = {
   MAINTENANCE: 'bg-amber-500/15 border-amber-500/35 text-amber-400',
 };
 
-const EMPTY_FORM: Omit<AircraftRecord, 'id'> = {
+interface AircraftFormState extends Omit<AircraftRecord, 'id'> {
+  destination: string;
+  departureTime: string;
+}
+
+const EMPTY_FORM: AircraftFormState = {
   registration: '',
   airline: 'Swiss International',
   model: 'Airbus A350-900',
@@ -142,6 +148,8 @@ const EMPTY_FORM: Omit<AircraftRecord, 'id'> = {
   currentFlight: '',
   status: 'ACTIVE',
   imageUrl: '/images/boeing-787-9.jpg',
+  destination: 'Colombo (CMB)',
+  departureTime: '16:30',
 };
 
 export default function AdminFleetPage() {
@@ -150,9 +158,20 @@ export default function AdminFleetPage() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | AircraftStatus>('ALL');
   const [modalOpen, setModalOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState<Omit<AircraftRecord, 'id'>>(EMPTY_FORM);
+  const [editingId, setEditingId] = useState<string | number | null>(null);
+  const [form, setForm] = useState<AircraftFormState>(EMPTY_FORM);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    adminApi
+      .listAircraft()
+      .then((rows) => {
+        if (rows.length > 0) setFleet(rows);
+      })
+      .catch(() => {
+        // Keep seeded defaults when backend is offline
+      });
+  }, []);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -188,9 +207,11 @@ export default function AdminFleetPage() {
       model: ac.model,
       capacity: ac.capacity,
       assignedGate: ac.assignedGate,
-      currentFlight: ac.currentFlight,
+      currentFlight: ac.currentFlight === '—' ? '' : ac.currentFlight,
       status: ac.status,
       imageUrl: ac.imageUrl,
+      destination: 'Colombo (CMB)',
+      departureTime: '16:30',
     });
     setModalOpen(true);
   };
@@ -207,43 +228,67 @@ export default function AdminFleetPage() {
     reader.readAsDataURL(file);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const reg = form.registration.trim().toUpperCase();
     if (!reg) return;
+    const normalizedFlight = form.currentFlight.trim().toUpperCase();
+    const payload = {
+      registration: reg,
+      airline: form.airline,
+      model: form.model,
+      capacity: form.capacity,
+      assignedGate: form.assignedGate,
+      currentFlight: normalizedFlight || '—',
+      status: form.status,
+      imageUrl: form.imageUrl,
+      destination: form.destination.trim() || 'London Heathrow (LHR)',
+      departureTime: form.departureTime.trim() || '16:30',
+    };
 
-    if (editingId) {
-      setFleet((prev) =>
-        prev.map((item) =>
-          item.id === editingId
-            ? {
-                ...item,
-                ...form,
-                registration: reg,
-                currentFlight: form.currentFlight.trim().toUpperCase() || '—',
-              }
-            : item
-        )
+    if (editingId !== null) {
+      try {
+        const saved = await adminApi.updateAircraft(editingId, payload);
+        setFleet((prev) => prev.map((item) => (item.id === editingId ? saved : item)));
+      } catch {
+        setFleet((prev) =>
+          prev.map((item) => (item.id === editingId ? { ...item, ...payload } : item))
+        );
+        logAuditEvent(`Updated aircraft ${reg} (${form.model}, Gate ${form.assignedGate})`, 'Fleet Registry');
+      }
+      showToast(
+        normalizedFlight
+          ? `Updated ${reg} & synced flight ${normalizedFlight} to Passenger Portal`
+          : `Updated aircraft ${reg}`
       );
-      logAuditEvent(`Updated aircraft ${reg} (${form.model}, Gate ${form.assignedGate})`, 'Fleet Registry');
-      showToast(`Updated aircraft ${reg}`);
     } else {
-      const newAircraft: AircraftRecord = {
-        id: `ac-${Date.now()}`,
-        ...form,
-        registration: reg,
-        currentFlight: form.currentFlight.trim().toUpperCase() || '—',
-      };
-      setFleet((prev) => [newAircraft, ...prev]);
-      logAuditEvent(`Registered new aircraft ${reg} (${form.model})`, 'Fleet Registry');
-      showToast(`Added aircraft ${reg} (${form.model}) to active fleet`);
+      try {
+        const created = await adminApi.createAircraft(payload);
+        setFleet((prev) => [created, ...prev]);
+      } catch {
+        const newAircraft: AircraftRecord = {
+          id: `ac-${Date.now()}`,
+          ...payload,
+        };
+        setFleet((prev) => [newAircraft, ...prev]);
+        logAuditEvent(`Registered new aircraft ${reg} (${form.model})`, 'Fleet Registry');
+      }
+      showToast(
+        normalizedFlight
+          ? `Added ${reg} & published flight ${normalizedFlight} to Check-In & Live Flights`
+          : `Added aircraft ${reg} (${form.model}) to active fleet`
+      );
     }
     setModalOpen(false);
   };
 
-  const handleDelete = (ac: AircraftRecord) => {
+  const handleDelete = async (ac: AircraftRecord) => {
     setFleet((prev) => prev.filter((item) => item.id !== ac.id));
-    logAuditEvent(`Removed aircraft ${ac.registration} from registry`, 'Fleet Registry', 'WARNING');
+    try {
+      await adminApi.deleteAircraft(ac.id);
+    } catch {
+      logAuditEvent(`Removed aircraft ${ac.registration} from registry`, 'Fleet Registry', 'WARNING');
+    }
     showToast(`Removed aircraft ${ac.registration} from registry`);
   };
 
@@ -631,13 +676,14 @@ export default function AdminFleetPage() {
                   </div>
                   <div>
                     <label className="block font-mono text-[10px] uppercase tracking-wider text-slate-400 mb-1.5">
-                      Flight Number
+                      Flight Number {form.status !== 'MAINTENANCE' ? '*' : ''}
                     </label>
                     <input
                       type="text"
+                      required={form.status !== 'MAINTENANCE'}
                       value={form.currentFlight}
                       onChange={(e) => setForm((f) => ({ ...f, currentFlight: e.target.value }))}
-                      placeholder="e.g. LX 304"
+                      placeholder="e.g. UL 505"
                       className="w-full px-3 py-2 rounded-xl bg-[#070A10] border border-slate-800 font-mono text-xs text-white focus:outline-none focus:border-sky-500/50"
                     />
                   </div>
@@ -659,6 +705,45 @@ export default function AdminFleetPage() {
                     </select>
                   </div>
                 </div>
+
+                {form.status !== 'MAINTENANCE' && (
+                  <div className="rounded-xl bg-sky-500/5 border border-sky-500/20 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-[#38BDF8] font-bold">
+                        Passenger Flight Schedule (Live DB Sync)
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400">
+                        ZRH Departure
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-mono text-[10px] uppercase tracking-wider text-slate-400 mb-1">
+                          Destination (City + Code)
+                        </label>
+                        <input
+                          type="text"
+                          value={form.destination}
+                          onChange={(e) => setForm((f) => ({ ...f, destination: e.target.value }))}
+                          placeholder="e.g. Colombo (CMB)"
+                          className="w-full px-3 py-2 rounded-xl bg-[#070A10] border border-slate-800 text-xs text-white focus:outline-none focus:border-sky-500/50"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-mono text-[10px] uppercase tracking-wider text-slate-400 mb-1">
+                          Departure Time (UTC)
+                        </label>
+                        <input
+                          type="text"
+                          value={form.departureTime}
+                          onChange={(e) => setForm((f) => ({ ...f, departureTime: e.target.value }))}
+                          placeholder="e.g. 16:30"
+                          className="w-full px-3 py-2 rounded-xl bg-[#070A10] border border-slate-800 font-mono text-xs text-white focus:outline-none focus:border-sky-500/50"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 <div className="pt-2 flex items-center justify-end gap-2.5">
                   <button

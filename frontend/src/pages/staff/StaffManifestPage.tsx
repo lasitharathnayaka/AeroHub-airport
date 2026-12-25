@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import GlassCard from '@/components/ui/GlassCard';
 import CountdownTimer from '@/components/ui/CountdownTimer';
+import { manifestApi } from '@/api/manifestApi';
+import { baggageApi } from '@/api/baggageApi';
 
 type PassengerStatus = 'BOARDED' | 'CHECKED_IN' | 'PENDING';
 type CabinTier = 'Business' | 'Premium' | 'Economy';
@@ -181,6 +183,41 @@ export default function StaffManifestPage() {
   const [classFilter, setClassFilter] = useState<string>('ALL');
   const [toast, setToast] = useState<string | null>(null);
 
+  useEffect(() => {
+    manifestApi
+      .getManifest('AH 514')
+      .then((rows) => {
+        if (rows.length > 0) {
+          setPassengers(
+            rows.map((r, idx) => ({
+              id: String(r.id),
+              name: r.passengerName,
+              pnr: r.pnr,
+              zone: (['Zone 1', 'Zone 2', 'Zone 3'].includes(r.boardingZone)
+                ? r.boardingZone
+                : 'Zone 2') as ManifestPassenger['zone'],
+              cabin: (['Business', 'Premium', 'Economy'].includes(r.cabinClass)
+                ? r.cabinClass
+                : 'Economy') as CabinTier,
+              seat: r.seatNumber,
+              status:
+                r.status === 'BOARDED'
+                  ? 'BOARDED'
+                  : r.status === 'PENDING'
+                  ? 'PENDING'
+                  : 'CHECKED_IN',
+              bags: r.bagCount,
+              secondaryAction:
+                idx % 3 === 0 ? 'Print Bag Tag' : idx % 3 === 1 ? 'Reassign Seat' : 'View Details',
+            }))
+          );
+        }
+      })
+      .catch(() => {
+        // Keep seeded defaults when backend is offline
+      });
+  }, []);
+
   // Interactive modals for Passenger Manifest staff actions
   const [activeModal, setActiveModal] = useState<{
     type: 'details' | 'reassign' | 'bagtag';
@@ -238,6 +275,7 @@ export default function StaffManifestPage() {
         p.id === modalPassenger.id ? { ...p, seat: cleanSeat, cabin: draftCabin } : p
       )
     );
+    void manifestApi.reassignSeat(modalPassenger.pnr, cleanSeat, draftCabin).catch(() => {});
     showToast(`Reassigned ${modalPassenger.name} to Seat ${cleanSeat} (${draftCabin})`);
     setActiveModal(null);
   };
@@ -247,7 +285,20 @@ export default function StaffManifestPage() {
     setPassengers((prev) =>
       prev.map((p) => (p.id === modalPassenger.id ? { ...p, bags: p.bags + 1 } : p))
     );
-    showToast(`Dispatched RFID bag tag (${bagWeight} KG) for ${modalPassenger.name}`);
+    void manifestApi.incrementBagCount(modalPassenger.pnr).catch(() => {});
+    void baggageApi
+      .issueBagTag({
+        pnr: modalPassenger.pnr,
+        passengerName: modalPassenger.name,
+        flightNumber: 'AH 514',
+        weightKg: Number(bagWeight) || 21.4,
+      })
+      .then((tag) => {
+        showToast(`Issued RFID tag ${tag.tagNumber} (${bagWeight} KG) for ${modalPassenger.name}`);
+      })
+      .catch(() => {
+        showToast(`Dispatched RFID bag tag (${bagWeight} KG) for ${modalPassenger.name}`);
+      });
     setActiveModal(null);
   };
 
@@ -269,18 +320,23 @@ export default function StaffManifestPage() {
     setPassengers((prev) =>
       prev.map((p) => (p.id === passenger.id ? { ...p, status: 'BOARDED' } : p))
     );
+    void manifestApi.markBoarded(passenger.pnr).catch(() => {});
     showToast(`${passenger.name} (${passenger.seat}) marked as BOARDED`);
   };
 
   const handleProcessUpgrade = () => {
     if (upgradeProcessed) return;
     setUpgradeProcessed(true);
-    setPassengers((prev) =>
-      prev.map((p) =>
-        p.id === 'p-2' ? { ...p, cabin: 'Business', seat: '03A', zone: 'Zone 1' } : p
-      )
-    );
-    showToast('Gate Upgrade confirmed: Diana Sterling moved 14F → 03A (Business)');
+    const target = passengers.find((p) => p.cabin !== 'Business') ?? passengers[1];
+    if (target) {
+      setPassengers((prev) =>
+        prev.map((p) =>
+          p.id === target.id ? { ...p, cabin: 'Business', seat: '03A', zone: 'Zone 1' } : p
+        )
+      );
+      void manifestApi.upgradePassenger(target.pnr, '03A', 'Business').catch(() => {});
+      showToast(`Gate Upgrade confirmed: ${target.name} moved to 03A (Business)`);
+    }
   };
 
   return (

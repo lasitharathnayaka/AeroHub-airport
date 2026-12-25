@@ -1,5 +1,9 @@
-﻿package com.aerohub.modules.alert.repository;
+package com.aerohub.modules.alert.repository;
 
-// TODO: Extend JpaRepository<AlertSubscription, UUID> with flight and user queries
-public interface AlertSubscriptionRepository {
+import com.aerohub.modules.alert.entity.AlertSubscription;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface AlertSubscriptionRepository extends JpaRepository<AlertSubscription, Long> {
+    Optional<AlertSubscription> findByUserEmailIgnoreCaseAndChannelTabIgnoreCase(String userEmail, String channelTab);
 }

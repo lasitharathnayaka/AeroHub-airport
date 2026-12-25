@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Armchair,
   Clock,
   Plane,
-  Plus,
   QrCode,
   Ticket,
 } from 'lucide-react';
 import GlassCard from '@/components/ui/GlassCard';
+import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
-import NotificationCenterButton from '@/components/layout/NotificationCenterButton';
 import CountdownTimer from '@/components/ui/CountdownTimer';
+import { useAuth } from '@/store/AuthContext';
+import { bookingApi } from '@/api/bookingApi';
 
 interface TripItem {
   id: string;
@@ -85,30 +86,39 @@ const TRIP_BADGE_STYLES: Record<TripItem['tone'], string> = {
   slate: 'bg-[#111827] border-slate-700/80 text-slate-400',
 };
 
-const PASSENGER_NAV = [
-  { label: 'Live Flights', to: '/live-flights' },
-  { label: 'Check-In', to: '/checkin' },
-  { label: 'Terminal Map', to: '/terminal-map' },
-  { label: 'Baggage', to: '/baggage' },
-  { label: 'My Trips', to: '/trips' },
-];
-
-function getCetTime(): string {
-  const now = new Date();
-  const cetHour = (now.getUTCHours() + 1) % 24;
-  const hh = String(cetHour).padStart(2, '0');
-  const mm = String(now.getUTCMinutes()).padStart(2, '0');
-  return `${hh}:${mm} CET`;
-}
-
 export default function MyTripsAlertsPage() {
-  const [cetTime, setCetTime] = useState<string>(getCetTime);
+  const { user } = useAuth();
+  const [trips, setTrips] = useState<TripItem[]>(TRIPS);
   const [toast, setToast] = useState<string | null>(null);
 
+  const displayName = user?.fullName || 'Elena Vance';
+  const firstName = displayName.split(' ')[0];
+
   useEffect(() => {
-    const id = window.setInterval(() => setCetTime(getCetTime()), 15000);
-    return () => window.clearInterval(id);
-  }, []);
+    if (!user?.email) return;
+    bookingApi
+      .myTrips(user.email)
+      .then((rows) => {
+        if (rows.length > 0) {
+          const mapped: TripItem[] = rows.map((b, idx) => {
+            const parts = b.departureDate.split(' ');
+            return {
+              id: b.pnr,
+              day: parts[0] || '25',
+              month: (parts[1] || 'DEC').toUpperCase(),
+              title: `${b.flightNumber} ${b.originCode} → ${b.destinationCode}`,
+              subtitle: `PNR ${b.pnr} · Gate ${b.gateCode} · Seat ${b.seatNumber}`,
+              badge: b.status === 'CHECKED IN' ? 'Boarding Pass Ready' : b.status,
+              tone: b.status === 'CHECKED IN' ? 'emerald' : 'sky',
+              to: `/boarding-pass?seat=${encodeURIComponent(b.seatNumber)}&pnr=${encodeURIComponent(b.pnr)}`,
+              highlighted: idx === 0,
+            };
+          });
+          setTrips([...mapped, ...TRIPS]);
+        }
+      })
+      .catch(() => {});
+  }, [user?.email]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -117,89 +127,14 @@ export default function MyTripsAlertsPage() {
 
   return (
     <div className="min-h-screen bg-[#080B11] text-slate-100 flex flex-col">
-      {/* Authenticated Passenger Top Bar */}
-      <header className="sticky top-0 z-40 w-full bg-[#080B11]/95 backdrop-blur-md border-b border-slate-800/70">
-        <div className="max-w-[1380px] mx-auto px-6 h-16 flex items-center justify-between gap-4">
-          {/* Left: Brand */}
-          <Link to="/" className="flex items-center gap-2.5 shrink-0 group">
-            <div className="w-9 h-9 rounded-xl bg-[#101C2E] border border-sky-500/25 flex items-center justify-center shadow-[0_0_16px_rgba(56,189,248,0.12)] group-hover:border-sky-400/50 transition-colors">
-              <Plane className="w-4 h-4 text-[#38BDF8] -rotate-45" />
-            </div>
-            <span className="font-display font-bold text-lg tracking-tight text-white">
-              AeroHub
-            </span>
-            <span className="px-1.5 py-0.5 rounded bg-[#0C2136] border border-sky-500/30 font-mono text-[10px] font-bold text-[#38BDF8]">
-              ZRH
-            </span>
-          </Link>
-
-          {/* Center Nav */}
-          <nav className="hidden lg:flex items-center gap-1.5">
-            {PASSENGER_NAV.map((item) => (
-              <NavLink
-                key={item.label}
-                to={item.to}
-                end
-                className={({ isActive }) =>
-                  `px-3.5 py-2 rounded-lg text-sm font-medium transition-colors ${
-                    isActive
-                      ? 'bg-[#0E2034] text-[#38BDF8] border border-sky-500/35'
-                      : 'text-slate-400 hover:text-white hover:bg-slate-800/40 border border-transparent'
-                  }`
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
-
-          {/* Right Actions + Notification Bell + Profile */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="hidden xl:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#0D131F] border border-slate-800 font-mono text-xs text-slate-200">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>{cetTime} · ZRH</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() =>
-                showToast('Enter a PNR on the Home or Check-In screen to link another flight')
-              }
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0D131F] hover:bg-[#151E2E] border border-slate-800 text-xs font-semibold text-slate-200 transition-colors"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Add New Flight
-            </button>
-
-            <NotificationCenterButton />
-
-            <Link
-              to="/checkin"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#080B11] text-xs font-bold transition-all shadow-[0_0_16px_rgba(56,189,248,0.22)]"
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              Check-In
-            </Link>
-
-            <div className="hidden md:flex items-center gap-2.5 pl-2 border-l border-slate-800">
-              <span className="w-8 h-8 rounded-full bg-[#102438] border border-sky-500/35 flex items-center justify-center font-mono text-xs font-bold text-[#38BDF8]">
-                EV
-              </span>
-              <div className="leading-tight">
-                <p className="text-xs font-semibold text-white">Elena Vance</p>
-                <p className="text-[10px] text-slate-400">SkyTier Gold</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </header>
+      <Navbar />
 
       <main className="max-w-[1380px] w-full mx-auto px-6 py-7 pb-16 flex-1">
         {/* Welcome Header */}
         <section className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
             <h1 className="font-display font-bold text-2xl sm:text-3xl text-white tracking-tight">
-              Welcome back, Elena
+              Welcome back, {firstName}
             </h1>
             <p className="text-xs sm:text-sm text-slate-400 mt-1">
               Your next departure is in 4 hours from Terminal B. All gate and baggage telemetry is
@@ -395,7 +330,7 @@ export default function MyTripsAlertsPage() {
             </div>
 
             <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-3.5">
-              {TRIPS.map((trip) => {
+              {trips.map((trip) => {
                 const content = (
                   <div
                     className={`rounded-xl border px-4 py-3.5 flex items-center justify-between gap-4 transition-colors ${

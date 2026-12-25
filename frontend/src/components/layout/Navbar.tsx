@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Plane } from 'lucide-react';
+import { LogOut, Plane } from 'lucide-react';
 import NotificationCenterButton from '@/components/layout/NotificationCenterButton';
+import { useAuth } from '@/store/AuthContext';
 
 interface NavbarProps {
   variant?: 'home' | 'board';
@@ -33,6 +34,7 @@ function getUtcTimeString(): string {
 
 export default function Navbar({ variant = 'home' }: NavbarProps) {
   const [utcTime, setUtcTime] = useState<string>(getUtcTimeString);
+  const { user, isAuthenticated, logout } = useAuth();
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -114,13 +116,32 @@ export default function Navbar({ variant = 'home' }: NavbarProps) {
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.7)]" />
                 <span className="text-white font-semibold tabular-nums">{utcTime}</span>
               </div>
-              <NotificationCenterButton />
-              <Link
-                to="/auth"
-                className="px-4 py-2 rounded-lg bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#080B11] text-sm font-semibold transition-all shadow-[0_0_20px_rgba(56,189,248,0.22)] hover:shadow-[0_0_24px_rgba(56,189,248,0.4)]"
-              >
-                Sign In / My Trip
-              </Link>
+              {isAuthenticated && user ? (
+                <div className="flex items-center gap-2">
+                  <NotificationCenterButton />
+                  <Link
+                    to={user.targetRoute || '/trips'}
+                    className="px-3.5 py-2 rounded-lg bg-[#102438] hover:bg-[#16324E] border border-sky-500/35 text-[#38BDF8] text-xs font-semibold transition-colors"
+                  >
+                    {user.fullName.split(' ')[0]} · {user.role === 'PASSENGER' ? 'My Trips' : user.role === 'ADMIN' ? 'Admin' : 'Staff Ops'}
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={logout}
+                    title="Sign Out"
+                    className="p-2 rounded-lg bg-[#0D131F] hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-white transition-colors"
+                  >
+                    <LogOut className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <Link
+                  to="/auth"
+                  className="px-4 py-2 rounded-lg bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#080B11] text-sm font-semibold transition-all shadow-[0_0_20px_rgba(56,189,248,0.22)] hover:shadow-[0_0_24px_rgba(56,189,248,0.4)]"
+                >
+                  Sign In / My Trip
+                </Link>
+              )}
             </>
           )}
         </div>

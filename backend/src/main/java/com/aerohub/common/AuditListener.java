@@ -1,5 +1,8 @@
-﻿package com.aerohub.common;
+package com.aerohub.common;
 
-// TODO: Implement JPA entity listener / auditor aware hook for audit logging
+import org.springframework.stereotype.Component;
+
+@Component
 public class AuditListener {
+    // Reserved for JPA entity lifecycle callbacks; operational audit events are recorded via AdminService.recordAudit
 }

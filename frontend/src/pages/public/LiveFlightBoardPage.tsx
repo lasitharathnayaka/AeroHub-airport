@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -14,7 +14,9 @@ import Footer from '@/components/layout/Footer';
 import GlassCard from '@/components/ui/GlassCard';
 import StatusBadge from '@/components/ui/StatusBadge';
 import CountdownTimer from '@/components/ui/CountdownTimer';
-import type { FlightRecord, TerminalId } from '@/types/flight';
+import { flightApi } from '@/api/flightApi';
+import { useFlightStream } from '@/store/FlightWebSocketContext';
+import type { ApiFlightDto, FlightRecord, FlightStatus, TerminalId } from '@/types/flight';
 
 type StageTab = 'exterior' | 'avionics' | 'propulsion';
 type TerminalFilter = 'All' | TerminalId;
@@ -345,13 +347,124 @@ const STAGE_TABS: { id: StageTab; label: string; transform: string; hotspotPos: 
 
 const TERMINAL_FILTERS: TerminalFilter[] = ['All', 'Terminal A', 'Terminal B', 'Terminal E'];
 
+function mapApiFlightToBoardRecord(dto: ApiFlightDto): FlightRecord {
+  const destMatch = dto.destination.match(/^(.+?)\s*\(([^)]+)\)$/);
+  const destinationCity = destMatch ? destMatch[1].trim() : dto.destination;
+  const destinationCode = destMatch
+    ? destMatch[2].trim().toUpperCase()
+    : dto.routeCode.split('→').pop()?.trim().toUpperCase() || 'INTL';
+
+  const gateUpper = (dto.gateCode || 'A10').toUpperCase();
+  const terminal: TerminalId =
+    gateUpper.startsWith('E') || dto.terminal === 'T3'
+      ? 'Terminal E'
+      : gateUpper.startsWith('B') || dto.terminal === 'T2'
+      ? 'Terminal B'
+      : 'Terminal A';
+
+  const statusUpper = (dto.status || 'ON TIME').toUpperCase();
+  const status: FlightStatus = statusUpper.includes('BOARD')
+    ? 'BOARDING'
+    : statusUpper.includes('DELAY')
+    ? 'DELAYED'
+    : statusUpper.includes('CANCEL')
+    ? 'CANCELLED'
+    : 'ON_TIME';
+
+  const model = dto.aircraftModel || 'Airbus A350-900';
+  const isDreamliner = model.toLowerCase().includes('787');
+
+  return {
+    id: `db-${dto.id}`,
+    flightNumber: dto.flightNumber,
+    airline: dto.airline,
+    originCity: 'Zurich',
+    originCode: 'ZRH',
+    destinationCity,
+    destinationCode,
+    aircraftShort: model.split(' ').slice(0, 2).join(' '),
+    aircraft: {
+      model: model.split(' ').slice(0, 2).join(' '),
+      fullName: model,
+      range: isDreamliner ? '14,010 KM' : '15,000 KM',
+      cruise: 'MACH 0.85',
+      capacity: isDreamliner ? '290 SEATS' : '300 SEATS',
+      turnaround: '55 MIN',
+      stageImage: isDreamliner ? '/images/boeing-787-9.jpg' : '/images/hero-jet-pro.png',
+      highlights: {
+        exterior: {
+          title: 'COMPOSITE AIRFRAME',
+          description:
+            'Carbon-fiber aerodynamic fuselage with swept wingtips engineered for long-haul efficiency.',
+        },
+        avionics: {
+          title: 'MODULAR GLASS COCKPIT',
+          description:
+            'Dual HUD flight deck with real-time AODB telemetry and automated approach guidance.',
+        },
+        propulsion: {
+          title: 'HIGH-BYPASS TURBOFANS',
+          description:
+            'Next-generation quiet turbofan engines delivering lower emissions and acoustic footprint.',
+        },
+      },
+    },
+    terminal,
+    gate: gateUpper,
+    stand: `Stand ${gateUpper}`,
+    departureTime: dto.etdTime || dto.stdTime || '16:30',
+    countdownSeconds: status === 'CANCELLED' ? null : 45 * 60,
+    status,
+    boardingNote:
+      dto.opsNote ||
+      `Gate ${gateUpper} is active for ${dto.flightNumber} to ${destinationCity}. Please proceed through ${terminal} security.`,
+    securityZone: terminal.replace('Terminal', 'Security'),
+    securityWaitMinutes: 7,
+    securityStatus: 'Optimal',
+    loungeName: terminal === 'Terminal E' ? 'Alpine Senator Lounge' : 'SkyClub Lounge',
+    loungeCapacityPercent: 46,
+    loungeWalkMinutes: 4,
+  };
+}
+
 export default function LiveFlightBoardPage() {
   const [searchParams] = useSearchParams();
+  const { flights: liveApiFlights } = useFlightStream();
+  const [flights, setFlights] = useState<FlightRecord[]>(MOCK_FLIGHTS);
   const [selectedFlightId, setSelectedFlightId] = useState<string>(MOCK_FLIGHTS[0].id);
   const [stageTab, setStageTab] = useState<StageTab>('exterior');
   const [terminalFilter, setTerminalFilter] = useState<TerminalFilter>('All');
   const [searchQuery, setSearchQuery] = useState<string>(searchParams.get('q') ?? '');
   const [stageTilt, setStageTilt] = useState({ rotX: 0, rotY: 0, shiftX: 0, shiftY: 0 });
+
+  useEffect(() => {
+    const departures = liveApiFlights.filter(
+      (f) => !f.direction || f.direction.toUpperCase() === 'DEPARTURE'
+    );
+    if (departures.length > 0) {
+      const mapped = departures.map(mapApiFlightToBoardRecord);
+      setFlights(mapped);
+      setSelectedFlightId((prev) =>
+        mapped.some((f) => f.id === prev) ? prev : mapped[0].id
+      );
+      return;
+    }
+
+    flightApi
+      .list('DEPARTURE')
+      .then((rows) => {
+        if (rows.length > 0) {
+          const mapped = rows.map(mapApiFlightToBoardRecord);
+          setFlights(mapped);
+          setSelectedFlightId((prev) =>
+            mapped.some((f) => f.id === prev) ? prev : mapped[0].id
+          );
+        }
+      })
+      .catch(() => {
+        // Keep seeded fallback if backend is offline
+      });
+  }, [liveApiFlights]);
 
   const handleStageMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -370,13 +483,13 @@ export default function LiveFlightBoardPage() {
   };
 
   const selectedFlight = useMemo(
-    () => MOCK_FLIGHTS.find((f) => f.id === selectedFlightId) ?? MOCK_FLIGHTS[0],
-    [selectedFlightId]
+    () => flights.find((f) => f.id === selectedFlightId) ?? flights[0],
+    [flights, selectedFlightId]
   );
 
   const filteredFlights = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return MOCK_FLIGHTS.filter((flight) => {
+    return flights.filter((flight) => {
       const matchesTerminal =
         terminalFilter === 'All' || flight.terminal === terminalFilter;
       const matchesSearch =
@@ -388,7 +501,7 @@ export default function LiveFlightBoardPage() {
         flight.aircraftShort.toLowerCase().includes(q);
       return matchesTerminal && matchesSearch;
     });
-  }, [terminalFilter, searchQuery]);
+  }, [flights, terminalFilter, searchQuery]);
 
   const activeStageMeta =
     STAGE_TABS.find((t) => t.id === stageTab) ?? STAGE_TABS[0];

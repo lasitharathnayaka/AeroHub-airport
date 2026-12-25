@@ -1,5 +1,9 @@
-﻿package com.aerohub.modules.gate.repository;
+package com.aerohub.modules.gate.repository;
 
-// TODO: Extend JpaRepository<Gate, UUID> with overlap detection queries
-public interface GateRepository {
+import com.aerohub.modules.gate.entity.Gate;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface GateRepository extends JpaRepository<Gate, Long> {
+    List<Gate> findAllByOrderByCodeAsc();
 }

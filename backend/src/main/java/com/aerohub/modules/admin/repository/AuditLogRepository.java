@@ -1,5 +1,9 @@
-﻿package com.aerohub.modules.admin.repository;
+package com.aerohub.modules.admin.repository;
 
-// TODO: Extend JpaRepository<AuditLog, UUID> with filterable audit queries
-public interface AuditLogRepository {
+import com.aerohub.modules.admin.entity.AuditLog;
+import java.util.List;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
+    List<AuditLog> findTop100ByOrderByIdDesc();
 }

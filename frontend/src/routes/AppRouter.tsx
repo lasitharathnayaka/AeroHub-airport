@@ -17,31 +17,151 @@ import AdminControlCenterPage from '@/pages/admin/AdminControlCenterPage';
 import AdminFleetPage from '@/pages/admin/AdminFleetPage';
 import AdminStaffPage from '@/pages/admin/AdminStaffPage';
 import AdminAuditSettingsPage from '@/pages/admin/AdminAuditSettingsPage';
+import ProtectedRoute from '@/routes/ProtectedRoute';
 
-// TODO: Wire remaining AeroHub screens as each Stitch AI UI design is implemented
 export default function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
+        {/* Only Home and Sign In are accessible without authentication */}
         <Route path="/" element={<LandingPage />} />
-        <Route path="/live-flights" element={<LiveFlightsPage />} />
-        <Route path="/departures" element={<LiveFlightBoardPage />} />
-        <Route path="/flights/:flightId" element={<FlightDetailPage />} />
-        <Route path="/checkin" element={<CheckInSeatMapPage />} />
-        <Route path="/boarding-pass" element={<BoardingPassPage />} />
-        <Route path="/trips" element={<MyTripsAlertsPage />} />
-        <Route path="/terminal-map" element={<TerminalMapPage />} />
-        <Route path="/baggage" element={<BaggageTrackerPage />} />
         <Route path="/auth" element={<AuthPage />} />
-        <Route path="/staff" element={<StaffOverviewPage />} />
-        <Route path="/staff/flights" element={<StaffDashboardPage />} />
-        <Route path="/staff/notifications" element={<StaffNotificationsPage />} />
-        <Route path="/staff/manifest" element={<StaffManifestPage />} />
+
+        {/* Authenticated Passenger & Flight Portal Routes */}
+        <Route
+          path="/live-flights"
+          element={
+            <ProtectedRoute>
+              <LiveFlightsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/departures"
+          element={
+            <ProtectedRoute>
+              <LiveFlightBoardPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/flights/:flightId"
+          element={
+            <ProtectedRoute>
+              <FlightDetailPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/checkin"
+          element={
+            <ProtectedRoute>
+              <CheckInSeatMapPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/boarding-pass"
+          element={
+            <ProtectedRoute>
+              <BoardingPassPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/trips"
+          element={
+            <ProtectedRoute>
+              <MyTripsAlertsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/terminal-map"
+          element={
+            <ProtectedRoute>
+              <TerminalMapPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/baggage"
+          element={
+            <ProtectedRoute>
+              <BaggageTrackerPage />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* Airline Staff Portal Routes */}
+        <Route
+          path="/staff"
+          element={
+            <ProtectedRoute allowedRoles={['AIRLINE_STAFF', 'GATE_AGENT', 'OPS_LEAD', 'ADMIN']}>
+              <StaffOverviewPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/staff/flights"
+          element={
+            <ProtectedRoute allowedRoles={['AIRLINE_STAFF', 'GATE_AGENT', 'OPS_LEAD', 'ADMIN']}>
+              <StaffDashboardPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/staff/notifications"
+          element={
+            <ProtectedRoute allowedRoles={['AIRLINE_STAFF', 'GATE_AGENT', 'OPS_LEAD', 'ADMIN']}>
+              <StaffNotificationsPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/staff/manifest"
+          element={
+            <ProtectedRoute allowedRoles={['AIRLINE_STAFF', 'GATE_AGENT', 'OPS_LEAD', 'ADMIN']}>
+              <StaffManifestPage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="/staff/counters" element={<Navigate to="/staff/manifest" replace />} />
-        <Route path="/admin" element={<AdminControlCenterPage />} />
-        <Route path="/admin/fleet" element={<AdminFleetPage />} />
-        <Route path="/admin/staff" element={<AdminStaffPage />} />
-        <Route path="/admin/audit" element={<AdminAuditSettingsPage />} />
+
+        {/* Airport Admin Portal Routes */}
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN']}>
+              <AdminControlCenterPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/fleet"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN']}>
+              <AdminFleetPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/staff"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN']}>
+              <AdminStaffPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/audit"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN']}>
+              <AdminAuditSettingsPage />
+            </ProtectedRoute>
+          }
+        />
+
         <Route path="/flights" element={<Navigate to="/departures" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
