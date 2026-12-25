@@ -1,0 +1,5 @@
+-- TODO: Define initial AeroHub database schema
+-- Tables to include:
+--   users, roles, flights, gates, gate_assignments,
+--   bookings, seat_allocations, baggage_items, baggage_checkpoints,
+--   alert_subscriptions, audit_logs, system_settings

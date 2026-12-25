@@ -1,0 +1,2 @@
+-- TODO: Insert development seed data for AeroHub
+-- Seed: default users (PASSENGER, AIRLINE_STAFF, ADMIN), terminals, gates, sample flights, bookings, baggage records
