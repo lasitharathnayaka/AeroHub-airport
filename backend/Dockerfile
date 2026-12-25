@@ -14,7 +14,10 @@ WORKDIR /app
 
 COPY --from=build /app/target/*.jar app.jar
 
+# Non-root UID required by WSO2 Choreo (and works on Render/HF too)
+RUN adduser -D -u 10014 aerohub && chown -R 10014:10014 /app
+USER 10014
+
 EXPOSE 8080
 
-# Tuned for Render Free Tier (512 MB RAM) + dynamic $PORT
 ENTRYPOINT ["sh", "-c", "java -Xms128m -Xmx384m -Dserver.port=${PORT:-8080} -jar /app/app.jar"]
