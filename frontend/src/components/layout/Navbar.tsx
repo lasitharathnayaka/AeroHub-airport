@@ -1,14 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
-import {
-  ChevronDown,
-  ClipboardList,
-  LayoutGrid,
-  Plane,
-  Radio,
-  Shield,
-} from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Plane } from 'lucide-react';
 import NotificationCenterButton from '@/components/layout/NotificationCenterButton';
 
 interface NavbarProps {
@@ -30,41 +23,6 @@ const BOARD_NAV_ITEMS = [
   { label: 'Terminals', to: '/terminal-map' },
 ];
 
-const PORTAL_LINKS = [
-  {
-    label: 'Staff Flight Management',
-    desc: 'Dispatch queue & live flight status',
-    to: '/staff',
-    badge: 'OPS',
-    icon: Radio,
-    tone: 'text-[#38BDF8]',
-  },
-  {
-    label: 'Passenger Manifest & Counters',
-    desc: 'Gate boarding & Counter 24 controls',
-    to: '/staff/manifest',
-    badge: 'OPS',
-    icon: ClipboardList,
-    tone: 'text-[#38BDF8]',
-  },
-  {
-    label: 'Admin Control Center',
-    desc: 'Gate Gantt scheduler & conflict alerts',
-    to: '/admin',
-    badge: 'ADMIN',
-    icon: LayoutGrid,
-    tone: 'text-emerald-400',
-  },
-  {
-    label: 'SysAdmin Audit & Settings',
-    desc: 'Security ledger, API tokens & RBAC',
-    to: '/admin/audit',
-    badge: 'ADMIN',
-    icon: Shield,
-    tone: 'text-emerald-400',
-  },
-];
-
 function getUtcTimeString(): string {
   const now = new Date();
   const hh = String(now.getUTCHours()).padStart(2, '0');
@@ -75,24 +33,12 @@ function getUtcTimeString(): string {
 
 export default function Navbar({ variant = 'home' }: NavbarProps) {
   const [utcTime, setUtcTime] = useState<string>(getUtcTimeString);
-  const [portalsOpen, setPortalsOpen] = useState<boolean>(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => {
       setUtcTime(getUtcTimeString());
     }, 1000);
     return () => window.clearInterval(id);
-  }, []);
-
-  useEffect(() => {
-    const onDocClick = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setPortalsOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDocClick);
-    return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
   const navItems: { label: string; to: string; alsoActiveOn?: string[] }[] =
@@ -140,78 +86,6 @@ export default function Navbar({ variant = 'home' }: NavbarProps) {
               {item.label}
             </NavLink>
           ))}
-
-          {/* Staff & Admin Portals Quick Switcher */}
-          <div ref={dropdownRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setPortalsOpen((v) => !v)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium transition-colors border ${
-                portalsOpen
-                  ? 'bg-[#141E30] text-[#38BDF8] border-sky-500/40'
-                  : 'text-slate-400 hover:text-white hover:bg-slate-800/40 border-transparent'
-              }`}
-            >
-              <span>Portals</span>
-              <ChevronDown
-                className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                  portalsOpen ? 'rotate-180 text-[#38BDF8]' : ''
-                }`}
-              />
-            </button>
-
-            <AnimatePresence>
-              {portalsOpen && (
-                <motion.div
-                  initial={{ opacity: 0, y: 8, scale: 0.97 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: 6, scale: 0.97 }}
-                  transition={{ duration: 0.16 }}
-                  className="absolute right-0 mt-2 w-[310px] rounded-2xl bg-[#0B111D]/95 backdrop-blur-xl border border-slate-800/90 p-2 shadow-[0_20px_50px_rgba(0,0,0,0.75)] z-50"
-                >
-                  <p className="px-3 pt-1.5 pb-2 font-mono text-[10px] font-bold tracking-widest text-slate-500 uppercase">
-                    STAFF &amp; ADMIN PORTALS
-                  </p>
-                  <div className="space-y-1">
-                    {PORTAL_LINKS.map((portal) => {
-                      const Icon = portal.icon;
-                      return (
-                        <Link
-                          key={portal.to}
-                          to={portal.to}
-                          onClick={() => setPortalsOpen(false)}
-                          className="flex items-start gap-3 px-3 py-2.5 rounded-xl hover:bg-[#131E31] transition-colors group"
-                        >
-                          <div className="w-8 h-8 rounded-lg bg-[#0D1626] border border-slate-800 group-hover:border-sky-500/35 flex items-center justify-center shrink-0 mt-0.5">
-                            <Icon className={`w-4 h-4 ${portal.tone}`} />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-semibold text-white group-hover:text-[#38BDF8] transition-colors truncate">
-                                {portal.label}
-                              </span>
-                              <span
-                                className={`px-1.5 py-0.5 rounded font-mono text-[9px] font-bold ${
-                                  portal.badge === 'ADMIN'
-                                    ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400'
-                                    : 'bg-sky-500/10 border border-sky-500/30 text-[#38BDF8]'
-                                }`}
-                              >
-                                {portal.badge}
-                              </span>
-                            </div>
-                            <p className="text-[11px] text-slate-400 mt-0.5 truncate">
-                              {portal.desc}
-                            </p>
-                          </div>
-                        </Link>
-                      );
-                    })}
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
         </nav>
 
         {/* Right: Telemetry Pill + Primary CTA */}

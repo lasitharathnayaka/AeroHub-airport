@@ -14,6 +14,8 @@ import StaffDashboardPage from '@/pages/staff/StaffDashboardPage';
 import StaffManifestPage from '@/pages/staff/StaffManifestPage';
 import StaffNotificationsPage from '@/pages/staff/StaffNotificationsPage';
 import AdminControlCenterPage from '@/pages/admin/AdminControlCenterPage';
+import AdminFleetPage from '@/pages/admin/AdminFleetPage';
+import AdminStaffPage from '@/pages/admin/AdminStaffPage';
 import AdminAuditSettingsPage from '@/pages/admin/AdminAuditSettingsPage';
 
 // TODO: Wire remaining AeroHub screens as each Stitch AI UI design is implemented
@@ -37,6 +39,8 @@ export default function AppRouter() {
         <Route path="/staff/manifest" element={<StaffManifestPage />} />
         <Route path="/staff/counters" element={<Navigate to="/staff/manifest" replace />} />
         <Route path="/admin" element={<AdminControlCenterPage />} />
+        <Route path="/admin/fleet" element={<AdminFleetPage />} />
+        <Route path="/admin/staff" element={<AdminStaffPage />} />
         <Route path="/admin/audit" element={<AdminAuditSettingsPage />} />
         <Route path="/flights" element={<Navigate to="/departures" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />

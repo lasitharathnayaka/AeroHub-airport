@@ -15,56 +15,25 @@ import {
   UserPlus,
 } from 'lucide-react';
 
-type AuthRole = 'PASSENGER' | 'AIRLINE_STAFF' | 'ADMIN';
 type AuthMode = 'signin' | 'signup';
 
-interface RoleConfig {
-  id: AuthRole;
-  tabLabel: string;
-  badge: string;
-  title: string;
-  subtitle: string;
-  defaultEmail: string;
-  targetRoute: string;
+function resolveRouteByEmail(email: string): string {
+  const normalized = email.trim().toLowerCase();
+  if (normalized.startsWith('admin') || normalized.startsWith('sysadmin')) {
+    return '/admin';
+  }
+  if (normalized.startsWith('staff') || normalized.startsWith('ops')) {
+    return '/staff';
+  }
+  return '/trips';
 }
-
-const ROLE_CONFIGS: Record<AuthRole, RoleConfig> = {
-  PASSENGER: {
-    id: 'PASSENGER',
-    tabLabel: 'Passenger Login',
-    badge: 'ROLE_PASSENGER',
-    title: 'Sign In to My Trip',
-    subtitle: 'Access boarding passes, seat selection, and live gate alerts.',
-    defaultEmail: 'elena.vance@aerohub.aero',
-    targetRoute: '/trips',
-  },
-  AIRLINE_STAFF: {
-    id: 'AIRLINE_STAFF',
-    tabLabel: 'Airline / Staff Portal',
-    badge: 'ROLE_AIRLINE_STAFF',
-    title: 'Airline Staff Dispatch',
-    subtitle: 'Manage flight status broadcasts, passenger manifests, and counter ops.',
-    defaultEmail: 'ops.lead@aerohub.aero',
-    targetRoute: '/staff',
-  },
-  ADMIN: {
-    id: 'ADMIN',
-    tabLabel: 'Admin Access',
-    badge: 'ROLE_ADMIN',
-    title: 'Airport Control Center',
-    subtitle: 'Access AODB gate scheduling, conflict resolution, and security audits.',
-    defaultEmail: 'sysadmin@aerohub.aero',
-    targetRoute: '/admin',
-  },
-};
 
 export default function AuthPage() {
   const navigate = useNavigate();
 
-  const [role, setRole] = useState<AuthRole>('PASSENGER');
   const [mode, setMode] = useState<AuthMode>('signin');
   const [fullName, setFullName] = useState<string>('Elena Vance');
-  const [email, setEmail] = useState<string>(ROLE_CONFIGS.PASSENGER.defaultEmail);
+  const [email, setEmail] = useState<string>('elena.vance@aerohub.aero');
   const [password, setPassword] = useState<string>('••••••••••••');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [rememberMe, setRememberMe] = useState<boolean>(true);
@@ -72,19 +41,13 @@ export default function AuthPage() {
   const [pnr, setPnr] = useState<string>('AX78R3');
   const [lastName, setLastName] = useState<string>('Vance');
 
-  const activeConfig = ROLE_CONFIGS[role];
-
-  const handleSelectRole = (nextRole: AuthRole) => {
-    setRole(nextRole);
-    setEmail(ROLE_CONFIGS[nextRole].defaultEmail);
-    if (nextRole !== 'PASSENGER') {
-      setMode('signin');
-    }
-  };
-
   const handleAuthSubmit = (e: FormEvent) => {
     e.preventDefault();
-    navigate(activeConfig.targetRoute);
+    if (mode === 'signup') {
+      navigate('/trips');
+      return;
+    }
+    navigate(resolveRouteByEmail(email));
   };
 
   const handleQuickLookup = (e: FormEvent) => {
@@ -142,12 +105,12 @@ export default function AuthPage() {
           </span>
 
           <h1 className="font-display font-bold text-3xl sm:text-4xl text-white leading-[1.12] tracking-tight mt-4">
-            AeroHub Access — Terminal Portal
+            AeroHub Access — Unified Portal
           </h1>
 
           <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mt-3 max-w-md">
-            Unified sign-in for passengers, airline flight crews, and airport operations, plus
-            instant booking lookup without an account.
+            Single sign-in gateway for AeroHub accounts with automatic role routing, plus instant
+            booking lookup without an account.
           </p>
 
           <div className="mt-6 grid grid-cols-3 gap-3">
@@ -175,52 +138,50 @@ export default function AuthPage() {
         </div>
       </aside>
 
-      {/* Right Authentication Workspace (7 cols) */}
+      {/* Right Unified Authentication Workspace (7 cols) */}
       <main className="lg:col-span-7 flex flex-col items-center justify-center p-6 sm:p-10">
-        <div className="w-full max-w-[500px] rounded-2xl bg-[#0D131F] border border-slate-800/90 p-6 sm:p-7 shadow-[0_24px_60px_rgba(0,0,0,0.55)]">
-          {/* Role Switcher Tabs */}
-          <div className="p-1 rounded-xl bg-[#070A10] border border-slate-800 grid grid-cols-3 gap-1">
-            {(['PASSENGER', 'AIRLINE_STAFF', 'ADMIN'] as AuthRole[]).map((r) => {
-              const isActive = role === r;
-              return (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => handleSelectRole(r)}
-                  className={`px-2 py-2 rounded-lg text-[11px] sm:text-xs font-medium transition-all text-center ${
-                    isActive
-                      ? 'bg-[#38BDF8] text-[#080B11] font-bold shadow-sm'
-                      : 'text-slate-400 hover:text-white'
-                  }`}
-                >
-                  {ROLE_CONFIGS[r].tabLabel}
-                </button>
-              );
-            })}
+        <div className="w-full max-w-[480px] rounded-2xl bg-[#0D131F] border border-slate-800/90 p-6 sm:p-7 shadow-[0_24px_60px_rgba(0,0,0,0.55)]">
+          {/* Sign In / Sign Up Switcher */}
+          <div className="p-1 rounded-xl bg-[#070A10] border border-slate-800 grid grid-cols-2 gap-1">
+            <button
+              type="button"
+              onClick={() => setMode('signin')}
+              className={`px-3 py-2 rounded-lg text-xs font-medium transition-all text-center ${
+                mode === 'signin'
+                  ? 'bg-[#38BDF8] text-[#080B11] font-bold shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('signup')}
+              className={`px-3 py-2 rounded-lg text-xs font-medium transition-all text-center ${
+                mode === 'signup'
+                  ? 'bg-[#38BDF8] text-[#080B11] font-bold shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Create Account
+            </button>
           </div>
 
-          {/* Card Header + Role Badge */}
-          <div className="mt-6 flex items-start justify-between gap-3">
-            <div>
-              <h2 className="font-display font-bold text-xl text-white tracking-tight">
-                {mode === 'signup' && role === 'PASSENGER'
-                  ? 'Create Passenger Account'
-                  : activeConfig.title}
-              </h2>
-              <p className="text-xs text-slate-400 mt-1">
-                {mode === 'signup' && role === 'PASSENGER'
-                  ? 'Register for instant boarding passes, 3D seat selection, and SMS gate alerts.'
-                  : activeConfig.subtitle}
-              </p>
-            </div>
-            <span className="px-2.5 py-1 rounded-full bg-[#0C2136] border border-sky-500/30 font-mono text-[10px] font-bold text-[#38BDF8] whitespace-nowrap shrink-0">
-              {activeConfig.badge}
-            </span>
+          {/* Card Header */}
+          <div className="mt-6">
+            <h2 className="font-display font-bold text-xl text-white tracking-tight">
+              {mode === 'signup' ? 'Create Your AeroHub Account' : 'Sign In to AeroHub'}
+            </h2>
+            <p className="text-xs text-slate-400 mt-1">
+              {mode === 'signup'
+                ? 'Register for instant boarding passes, 3D seat selection, and live gate alerts.'
+                : 'Enter your credentials — your workspace is assigned automatically based on your account role.'}
+            </p>
           </div>
 
           {/* Sign In / Sign Up Form */}
           <form onSubmit={handleAuthSubmit} className="mt-5 space-y-4">
-            {mode === 'signup' && role === 'PASSENGER' && (
+            {mode === 'signup' && (
               <div>
                 <label className="block font-mono text-[10px] font-semibold tracking-widest text-slate-400 uppercase mb-1.5">
                   FULL NAME
@@ -291,24 +252,20 @@ export default function AuthPage() {
                 Remember me
               </label>
 
-              {role === 'PASSENGER' ? (
-                <button
-                  type="button"
-                  onClick={() => setMode((m) => (m === 'signin' ? 'signup' : 'signin'))}
-                  className="text-[#38BDF8] hover:text-sky-300 font-medium transition-colors"
-                >
-                  {mode === 'signin' ? 'Create account (Sign Up)' : 'Back to Sign In'}
-                </button>
-              ) : (
-                <span className="text-[#38BDF8] font-medium">Forgot password?</span>
-              )}
+              <button
+                type="button"
+                onClick={() => setMode((m) => (m === 'signin' ? 'signup' : 'signin'))}
+                className="text-[#38BDF8] hover:text-sky-300 font-medium transition-colors"
+              >
+                {mode === 'signin' ? 'Need an account? Sign Up' : 'Already have an account? Sign In'}
+              </button>
             </div>
 
             <button
               type="submit"
               className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-[#38BDF8] hover:bg-[#0EA5E9] text-[#080B11] text-sm font-bold transition-all shadow-[0_0_20px_rgba(56,189,248,0.25)]"
             >
-              {mode === 'signup' && role === 'PASSENGER' ? (
+              {mode === 'signup' ? (
                 <>
                   <UserPlus className="w-4 h-4" />
                   Create Account
@@ -335,7 +292,7 @@ export default function AuthPage() {
           <div className="grid grid-cols-3 gap-2.5">
             <button
               type="button"
-              onClick={() => navigate(activeConfig.targetRoute)}
+              onClick={() => navigate('/trips')}
               className="py-2.5 px-3 rounded-xl bg-[#131B2C] hover:bg-[#1A243A] border border-slate-800 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
             >
               <span className="font-mono text-[#38BDF8] font-bold">G</span>
@@ -343,7 +300,7 @@ export default function AuthPage() {
             </button>
             <button
               type="button"
-              onClick={() => navigate(activeConfig.targetRoute)}
+              onClick={() => navigate('/trips')}
               className="py-2.5 px-3 rounded-xl bg-[#131B2C] hover:bg-[#1A243A] border border-slate-800 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
             >
               <span className="text-slate-200"></span>
@@ -351,7 +308,7 @@ export default function AuthPage() {
             </button>
             <button
               type="button"
-              onClick={() => navigate(activeConfig.targetRoute)}
+              onClick={() => navigate('/trips')}
               className="py-2.5 px-3 rounded-xl bg-[#131B2C] hover:bg-[#1A243A] border border-slate-800 text-xs font-semibold text-white inline-flex items-center justify-center gap-2 transition-colors"
             >
               <Fingerprint className="w-3.5 h-3.5 text-emerald-400" />
@@ -406,53 +363,6 @@ export default function AuthPage() {
               </button>
             </div>
           </form>
-        </div>
-
-        {/* Bottom Spring Security RBAC Entry Pills */}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-[11px] text-slate-400">
-          <span className="inline-flex items-center gap-1.5 mr-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#38BDF8]" />
-            Spring Security RBAC Entry:
-          </span>
-
-          <button
-            type="button"
-            onClick={() => handleSelectRole('PASSENGER')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium transition-colors ${
-              role === 'PASSENGER'
-                ? 'bg-[#0E243B] border-sky-500/40 text-[#38BDF8]'
-                : 'bg-[#0D131F] border-slate-800 text-slate-400 hover:text-white'
-            }`}
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
-            Passenger
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelectRole('AIRLINE_STAFF')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium transition-colors ${
-              role === 'AIRLINE_STAFF'
-                ? 'bg-amber-500/15 border-amber-500/40 text-amber-400'
-                : 'bg-[#0D131F] border-slate-800 text-slate-400 hover:text-white'
-            }`}
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-            Airline Crew
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSelectRole('ADMIN')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-medium transition-colors ${
-              role === 'ADMIN'
-                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-400'
-                : 'bg-[#0D131F] border-slate-800 text-slate-400 hover:text-white'
-            }`}
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-            Airport Admin
-          </button>
         </div>
       </main>
     </div>
