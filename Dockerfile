@@ -20,7 +20,7 @@ COPY --from=frontend-build /frontend/dist ./src/main/resources/static
 
 RUN mvn -B -DskipTests clean package
 
-# ---- Stage 3: Minimal Java 21 Runtime (512MB Free Tier Safe) ----
+# ---- Stage 3: Minimal Java 21 Runtime (256MB Free Container Safe) ----
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
@@ -31,4 +31,4 @@ USER 1000
 
 EXPOSE 8080
 
-ENTRYPOINT ["sh", "-c", "java -Xms128m -Xmx350m -Dserver.port=${PORT:-8080} -jar /app/app.jar"]
+ENTRYPOINT ["sh", "-c", "java -Xms64m -Xmx160m -XX:+UseSerialGC -XX:MaxMetaspaceSize=80m -Dserver.port=${PORT:-8080} -jar /app/app.jar"]

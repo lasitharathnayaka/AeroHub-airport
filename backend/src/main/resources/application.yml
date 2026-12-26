@@ -23,7 +23,7 @@ aerohub:
     google:
       client-id: ${GOOGLE_CLIENT_ID:}
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174,https://*.vercel.app,https://*.hf.space}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://127.0.0.1:5173,http://127.0.0.1:5174,https://*.vercel.app,https://*.hf.space,https://*.b4a.run}
 
 springdoc:
   api-docs:
