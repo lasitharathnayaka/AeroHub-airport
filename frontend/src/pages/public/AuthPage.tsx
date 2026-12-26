@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/store/AuthContext';
 import AuthRunwayStage from '@/components/three/AuthRunwayStage';
+import axiosClient, { type ApiEnvelope } from '@/api/axiosClient';
 
 type AuthMode = 'signin' | 'signup';
 
@@ -45,7 +46,7 @@ declare global {
   }
 }
 
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+const ENV_GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
 
 export default function AuthPage() {
   const navigate = useNavigate();
@@ -53,6 +54,19 @@ export default function AuthPage() {
   const redirectFrom = (location.state as { from?: string } | null)?.from;
   const { login, register, loginWithGoogle } = useAuth();
   const googleBtnRef = useRef<HTMLDivElement>(null);
+  const [googleClientId, setGoogleClientId] = useState<string>(ENV_GOOGLE_CLIENT_ID);
+
+  useEffect(() => {
+    if (ENV_GOOGLE_CLIENT_ID) return;
+    axiosClient
+      .get<ApiEnvelope<{ googleClientId?: string }>>('/api/auth/config')
+      .then(({ data }) => {
+        if (data?.data?.googleClientId) {
+          setGoogleClientId(data.data.googleClientId);
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const getPostLoginRoute = (targetRoute: string, role: string) => {
     if (role === 'PASSENGER') {
@@ -82,12 +96,12 @@ export default function AuthPage() {
   const [lastName, setLastName] = useState<string>('Vance');
 
   useEffect(() => {
-    if (!GOOGLE_CLIENT_ID) return;
+    if (!googleClientId) return;
 
     const initGoogle = () => {
       if (!window.google?.accounts?.id) return;
       window.google.accounts.id.initialize({
-        client_id: GOOGLE_CLIENT_ID,
+        client_id: googleClientId,
         callback: async (response) => {
           if (!response.credential) return;
           setAuthError(null);
@@ -130,10 +144,10 @@ export default function AuthPage() {
       }, 300);
       return () => window.clearInterval(timer);
     }
-  }, [loginWithGoogle, navigate]);
+  }, [googleClientId, loginWithGoogle, navigate]);
 
   const handleGoogleButtonClick = () => {
-    if (!GOOGLE_CLIENT_ID) {
+    if (!googleClientId) {
       setAuthError(
         'Google Sign-In needs VITE_GOOGLE_CLIENT_ID in frontend/.env (create a free OAuth Web Client ID in Google Cloud Console).'
       );
@@ -413,7 +427,7 @@ export default function AuthPage() {
           </div>
 
           {/* Social Sign-In */}
-          {GOOGLE_CLIENT_ID ? (
+          {googleClientId ? (
             <div className="relative group w-full h-11 rounded-xl overflow-hidden bg-[#131B2C] hover:bg-[#18233A] border border-slate-700/80 hover:border-sky-500/50 transition-all shadow-[0_0_20px_rgba(56,189,248,0.06)] hover:shadow-[0_0_22px_rgba(56,189,248,0.16)]">
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2.5 px-4">
                 <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">

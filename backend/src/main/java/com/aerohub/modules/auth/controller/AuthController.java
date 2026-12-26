@@ -9,6 +9,8 @@ import com.aerohub.modules.auth.dto.AuthDtos.UserProfileDto;
 import com.aerohub.modules.auth.service.AuthService;
 import jakarta.validation.Valid;
 import java.security.Principal;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,9 +23,19 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final String googleClientId;
 
-    public AuthController(AuthService authService) {
+    public AuthController(
+            AuthService authService,
+            @Value("${aerohub.security.google.client-id:}") String googleClientId
+    ) {
         this.authService = authService;
+        this.googleClientId = googleClientId != null ? googleClientId.trim() : "";
+    }
+
+    @GetMapping("/config")
+    public ApiResponse<Map<String, String>> publicAuthConfig() {
+        return ApiResponse.ok(Map.of("googleClientId", googleClientId));
     }
 
     @PostMapping("/login")

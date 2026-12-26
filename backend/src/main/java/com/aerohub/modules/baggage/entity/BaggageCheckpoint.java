@@ -52,6 +52,8 @@ public class BaggageCheckpoint {
     public int getStageOrder() { return stageOrder; }
     public String getTitle() { return title; }
     public String getTimestampLabel() { return timestampLabel; }
+    public void setTimestampLabel(String timestampLabel) { this.timestampLabel = timestampLabel; }
     public String getLocation() { return location; }
     public String getState() { return state; }
+    public void setState(String state) { this.state = state; }
 }

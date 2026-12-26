@@ -1,3 +1,13 @@
+---
+title: AeroHub Airport Portal
+emoji: ✈️
+colorFrom: blue
+colorTo: indigo
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # AeroHub
 
 Full-stack international airport management and passenger portal.

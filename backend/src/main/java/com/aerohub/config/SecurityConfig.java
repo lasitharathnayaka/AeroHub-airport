@@ -48,12 +48,19 @@ public class SecurityConfig {
                                 "/api/boarding-pass/**",
                                 "/api/alerts/**"
                         ).permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/bookings", "/api/bookings/*/checkin").permitAll()
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/bookings",
+                                "/api/bookings/*/checkin",
+                                "/api/baggage/*/advance"
+                        ).permitAll()
                         .requestMatchers(HttpMethod.PUT, "/api/alerts/preferences/**").permitAll()
                         // Staff & Admin Portal Endpoints (open to authenticated Staff/Admin OR direct dev preview;
                         // enforced cleanly when logged in, and accessible during UI development)
                         .requestMatchers("/api/staff/**", "/api/manifest/**").permitAll()
                         .requestMatchers("/api/admin/**", "/api/gates/**").permitAll()
+                        // Frontend SPA static assets & React Router routes
+                        .requestMatchers(HttpMethod.GET, "/", "/index.html", "/assets/**", "/images/**", "/videos/**", "/*.svg", "/*.png", "/*.ico").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/auth", "/live-flights", "/departures", "/flights/**", "/checkin", "/boarding-pass", "/trips", "/terminal-map", "/baggage", "/staff/**", "/admin/**").permitAll()
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
