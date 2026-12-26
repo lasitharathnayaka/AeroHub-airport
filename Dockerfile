@@ -20,7 +20,7 @@ COPY --from=frontend-build /frontend/dist ./src/main/resources/static
 
 RUN mvn -B -DskipTests clean package
 
-# ---- Stage 3: Minimal Java 21 Runtime (Hugging Face Spaces port 7860) ----
+# ---- Stage 3: Minimal Java 21 Runtime (512MB Free Tier Safe) ----
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
@@ -29,6 +29,6 @@ COPY --from=backend-build /backend/target/*.jar app.jar
 RUN adduser -D -u 1000 user && chown -R 1000:1000 /app
 USER 1000
 
-EXPOSE 7860
+EXPOSE 8080
 
-ENTRYPOINT ["sh", "-c", "java -Xms256m -Xmx1024m -Dserver.port=${PORT:-7860} -jar /app/app.jar"]
+ENTRYPOINT ["sh", "-c", "java -Xms128m -Xmx350m -Dserver.port=${PORT:-8080} -jar /app/app.jar"]
