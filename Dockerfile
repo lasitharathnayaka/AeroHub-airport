@@ -31,4 +31,4 @@ USER 1000
 
 EXPOSE 8080
 
-ENTRYPOINT ["sh", "-c", "java -Xms64m -Xmx160m -XX:+UseSerialGC -XX:MaxMetaspaceSize=80m -Dserver.port=${PORT:-8080} -jar /app/app.jar"]
+ENTRYPOINT ["sh", "-c", "java -Xms32m -Xmx96m -XX:MaxMetaspaceSize=112m -Xss256k -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Dserver.tomcat.threads.max=10 -Dserver.port=${PORT:-8080} -jar /app/app.jar"]
